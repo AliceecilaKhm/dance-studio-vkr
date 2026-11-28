@@ -45,6 +45,8 @@ model Group {
   children Child[]
   trainers GroupTrainer[]
   schedules Schedule[]
+  tariffs Tariff[]
+  lessons Lesson[]
 
   @@map("groups")
 }
@@ -62,6 +64,9 @@ model Child {
 
   group Group @relation(fields: [groupId], references: [id], onDelete: Restrict)
 
+  subscriptions Subscription[]
+  attendance Attendance[]
+
   @@index([groupId])
   @@map("children")
 }
@@ -77,6 +82,8 @@ model Trainer {
   user User?
   groups GroupTrainer[]
   schedules Schedule[]
+  subscriptions Subscription[]
+  lessons Lesson[]
   @@map("trainers")
 }
 
@@ -113,7 +120,115 @@ model Schedule {
   group   Group   @relation(fields: [groupId], references: [id], onDelete: Restrict)
   trainer Trainer @relation(fields: [trainerId], references: [id], onDelete: Restrict)
 
+  lessons Lesson[]
+
   @@index([groupId, weekday])
   @@index([trainerId, weekday])
   @@map("schedules")
+}
+
+enum TariffType {
+  MONTHLY_GROUP
+  INDIVIDUAL
+  ONE_TIME
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CLOSED
+  CANCELLED
+}
+
+enum LessonType {
+  GROUP
+  INDIVIDUAL
+}
+
+enum LessonStatus {
+  PLANNED
+  COMPLETED
+  CANCELLED
+}
+
+model Tariff {
+  id           Int        @id @default(autoincrement())
+  name         String
+  type         TariffType
+  groupId      Int?
+  price        Decimal    @db.Decimal(12, 2)
+  lessonCount  Int?
+  durationDays Int?
+
+  group         Group?         @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  subscriptions Subscription[]
+
+  @@index([groupId])
+  @@map("tariffs")
+}
+
+model Subscription {
+  id             Int                @id @default(autoincrement())
+  childId        Int
+  tariffId       Int
+  trainerId      Int?
+  startDate      DateTime           @db.Date
+  endDate        DateTime           @db.Date
+  /// First day of the billing month for the regular monthly subscription.
+  /// Additional subscriptions leave this field null.
+  billingMonth   DateTime?          @db.Date
+  discountAmount Decimal            @default(0) @db.Decimal(12, 2)
+  finalPrice     Decimal            @db.Decimal(12, 2)
+  status         SubscriptionStatus @default(ACTIVE)
+
+  child   Child    @relation(fields: [childId], references: [id], onDelete: Restrict)
+  tariff  Tariff   @relation(fields: [tariffId], references: [id], onDelete: Restrict)
+  trainer Trainer? @relation(fields: [trainerId], references: [id], onDelete: Restrict)
+  lessons Lesson[]
+
+  @@unique([childId, billingMonth])
+  @@index([tariffId])
+  @@index([trainerId])
+  @@map("subscriptions")
+}
+
+model Lesson {
+  id             Int          @id @default(autoincrement())
+  type           LessonType
+  groupId        Int?
+  subscriptionId Int?
+  trainerId      Int
+  scheduleId     Int?
+  originalDate   DateTime?    @db.Date
+  lessonDate     DateTime     @db.Date
+  startTime      DateTime     @db.Time(0)
+  endTime        DateTime     @db.Time(0)
+  status         LessonStatus @default(PLANNED)
+
+  group        Group?        @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  trainer      Trainer       @relation(fields: [trainerId], references: [id], onDelete: Restrict)
+  schedule     Schedule?     @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  attendance   Attendance[]
+
+  @@unique([scheduleId, originalDate])
+  @@index([lessonDate, startTime])
+  @@index([groupId, lessonDate])
+  @@index([trainerId, lessonDate])
+  @@index([subscriptionId])
+  @@map("lessons")
+}
+
+model Attendance {
+  id            Int     @id @default(autoincrement())
+  lessonId      Int
+  childId       Int
+  isPresent     Boolean
+  absenceReason String?
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Restrict)
+  child  Child  @relation(fields: [childId], references: [id], onDelete: Restrict)
+
+  @@unique([lessonId, childId])
+  @@index([childId])
+  @@map("attendance")
 }

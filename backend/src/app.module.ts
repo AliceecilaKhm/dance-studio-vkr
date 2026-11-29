@@ -9,10 +9,11 @@ import { GroupsModule } from './groups/groups.module';
 import { ChildrenModule } from './children/children.module';
 import { TrainersModule } from './trainers/trainers.module';
 import { SchedulesModule } from './schedules/schedules.module';
+import { AttendanceModule } from './attendance/attendance.module';
 
 
 @Module({
-  imports: [PrismaModule, ConfigModule.forRoot({isGlobal: true}), UsersModule, AuthModule, GroupsModule, ChildrenModule, TrainersModule, SchedulesModule],
+  imports: [PrismaModule, ConfigModule.forRoot({isGlobal: true}), UsersModule, AuthModule, GroupsModule, ChildrenModule, TrainersModule, SchedulesModule, AttendanceModule],
   controllers: [AppController],
   providers: [AppService],
 })

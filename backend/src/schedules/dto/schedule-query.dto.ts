@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsEnum, IsInt, IsOptional, Max, Min } from 'class-validator';
+import { IsDateString, IsEnum, IsInt, IsOptional, Matches, Max, Min } from 'class-validator';
 import { Weekday } from '../../generated/prisma/enums';
 
 export class ScheduleQueryDto {
@@ -28,4 +28,10 @@ export class ScheduleIdDto {
   @Min(1)
   @Max(2147483647)
   id!: number;
+}
+
+export class ScheduleOccurrenceDto extends ScheduleIdDto {
+  @Matches(/^(?!0000)\d{4}-\d{2}-\d{2}$/, { message: 'Укажите дату в формате ГГГГ-ММ-ДД' })
+  @IsDateString({ strict: true }, { message: 'Укажите существующую календарную дату' })
+  date!: string;
 }

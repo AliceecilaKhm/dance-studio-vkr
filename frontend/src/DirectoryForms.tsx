@@ -1,0 +1,264 @@
+import { childStatus } from './studio-data'
+import { useState } from 'react'
+import { useList, fullName } from './studio-data'
+import type { Group, Student, Trainer } from './studio-data'
+import Editor, { Modal } from './Editor'
+import type { Field } from './Editor'
+import { api } from './studio-api'
+type Props = { token: string; close: () => void; saved: () => void }
+export function GroupForm({
+  token,
+  close,
+  saved,
+  group,
+}: { group?: Group } & Props) {
+  return (
+    <Modal
+      title={group ? 'Редактировать группу' : 'Новая группа'}
+      close={close}
+    >
+      <Editor
+        token={token}
+        path={group ? '/groups/' + group.id : '/groups'}
+        method={group ? 'PATCH' : 'POST'}
+        saved={saved}
+        unchanged={close}
+        fields={[
+          { name: 'name', label: 'Название', value: group?.name },
+          {
+            name: 'status',
+            label: 'Статус',
+            value: group?.status ?? 'ACTIVE',
+            options: [
+              { value: 'ACTIVE', label: 'Активная' },
+              { value: 'ARCHIVED', label: 'В архиве' },
+            ],
+          },
+        ]}
+      />
+    </Modal>
+  )
+}
+function names(p?: Trainer | Student): Field[] {
+  return [
+    { name: 'lastName', label: 'Фамилия', value: p?.lastName },
+    { name: 'firstName', label: 'Имя', value: p?.firstName },
+    {
+      name: 'middleName',
+      label: 'Отчество',
+      optional: true,
+      value: p?.middleName,
+    },
+  ]
+}
+export function StudentForm({
+  token,
+  close,
+  saved,
+  student,
+  groups,
+}: { student?: Student; groups: Group[] } & Props) {
+  return (
+    <Modal
+      title={student ? 'Редактировать ученика' : 'Новый ученик'}
+      close={close}
+    >
+      <Editor
+        token={token}
+        saved={saved}
+        unchanged={close}
+        method={student ? 'PATCH' : 'POST'}
+        path={student ? '/children/' + student.id : '/children'}
+        fields={[
+          ...names(student),
+          {
+            name: 'groupId',
+            label: 'Группа',
+            numeric: true,
+            value: student?.groupId,
+            options: groups.map((g) => ({ value: g.id, label: g.name })),
+          },
+          {
+            name: 'birthDate',
+            label: 'Дата рождения',
+            optional: true,
+            type: 'date',
+            value: student?.birthDate?.slice(0, 10),
+          },
+          {
+            name: 'heightCm',
+            label: 'Рост, см',
+            type: 'number',
+            numeric: true,
+            optional: true,
+            value: student?.heightCm,
+          },
+          {
+            name: 'shoeSize',
+            label: 'Размер обуви',
+            type: 'number',
+            numeric: true,
+            optional: true,
+            step: 'any',
+            value: student?.shoeSize,
+          },
+          {
+            name: 'status',
+            label: 'Статус',
+            value: student?.status ?? 'ACTIVE',
+            options: childStatus,
+          },
+        ]}
+      />
+    </Modal>
+  )
+}
+export type TrainerRecord = Trainer & { groups: { group: Group }[] }
+export function TrainerForm({
+  token,
+  close,
+  saved,
+  trainer,
+}: { trainer?: Trainer } & Props) {
+  return (
+    <Modal
+      title={trainer ? 'Редактировать преподавателя' : 'Новый преподаватель'}
+      close={close}
+    >
+      <Editor
+        token={token}
+        saved={saved}
+        unchanged={close}
+        method={trainer ? 'PATCH' : 'POST'}
+        path={trainer ? '/trainers/' + trainer.id : '/trainers'}
+        fields={[
+          ...names(trainer),
+          {
+            name: 'phone',
+            label: 'Телефон',
+            type: 'tel',
+            value: trainer?.phone,
+          },
+          {
+            name: 'specialization',
+            label: 'Специализация',
+            value: trainer?.specialization,
+          },
+        ]}
+      />
+    </Modal>
+  )
+}
+export function TrainerCard({
+  trainer,
+  token,
+  admin,
+  close,
+  changed,
+}: {
+  trainer: TrainerRecord
+  token: string
+  admin: boolean
+  close: () => void
+  changed: () => void
+}) {
+  const groups = useList<Group>('/groups', token),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState('')
+  const [selected, select] = useState('')
+  async function assign(id: number, method: string) {
+    setBusy(true)
+    setError('')
+    try {
+      await api('/trainers/' + trainer.id + '/groups/' + id, token, { method })
+      select('')
+      changed()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Ошибка')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title={fullName(trainer)} close={close}>
+      <p>
+        {trainer.specialization} · {trainer.phone}
+      </p>
+      <h3>Группы преподавателя</h3>
+      {!trainer.groups.length && <p>Группы ещё не назначены.</p>}
+      <ul className="rows">
+        {trainer.groups.map(({ group: g }) => (
+          <li key={g.id}>
+            {g.name}
+            {admin && (
+              <button disabled={busy} onClick={() => assign(g.id, 'DELETE')}>
+                Снять назначение
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {admin && (
+        <>
+          <label>
+            Назначить группу
+            <select value={selected} onChange={(e) => select(e.target.value)}>
+              <option value="">Выбрать</option>
+              {groups.items
+                .filter((g) => !trainer.groups.some((a) => a.group.id === g.id))
+                .map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <button
+            disabled={!selected || busy}
+            onClick={() => assign(Number(selected), 'PUT')}
+          >
+            Назначить
+          </button>
+          {groups.status && <p>{groups.status}</p>}
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </Modal>
+  )
+}
+type Account = {
+  id: number
+  login: string
+  role: string
+  isActive: boolean
+  createdAt: string
+}
+export function Accounts({ token }: { token: string }) {
+  const { items, status } = useList<Account>('/users', token),
+    [selected, select] = useState<Account | null>(null)
+  return (
+    <>
+      <h2>Учётные записи</h2>
+      {status || (
+        <ul className="rows">
+          {items.map((a) => (
+            <li key={a.id}>
+              {a.login}
+              <button onClick={() => select(a)}>Карточка</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {selected && (
+        <Modal title={selected.login} close={() => select(null)}>
+          <p>{selected.role === 'ADMIN' ? 'Администратор' : 'Преподаватель'}</p>
+          <p>{selected.isActive ? 'Активен' : 'Отключён'}</p>
+          <p>
+            Дата регистрации:{' '}
+            {new Date(selected.createdAt).toLocaleDateString('ru-RU')}
+          </p>
+        </Modal>
+      )}
+    </>
+  )
+}

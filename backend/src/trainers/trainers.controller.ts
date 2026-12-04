@@ -11,6 +11,7 @@ export class TrainersController {
   constructor(private readonly trainersService: TrainersService) {}
 
   @Post()
+  @Roles(Role.ADMIN)
   create(@Body() createTrainerDto: CreateTrainerDto) {
     return this.trainersService.create(createTrainerDto);
   }

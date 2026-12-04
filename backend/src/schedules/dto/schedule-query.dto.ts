@@ -1,3 +1,4 @@
+import { PickType } from '@nestjs/mapped-types';
 import { Type } from 'class-transformer';
 import { IsDateString, IsEnum, IsInt, IsOptional, Matches, Max, Min } from 'class-validator';
 import { Weekday } from '../../generated/prisma/enums';
@@ -35,3 +36,13 @@ export class ScheduleOccurrenceDto extends ScheduleIdDto {
   @IsDateString({ strict: true }, { message: 'Укажите существующую календарную дату' })
   date!: string;
 }
+
+export class OccurrenceAttendanceParams extends ScheduleOccurrenceDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(2147483647)
+  childId!: number;
+}
+
+export class CalendarDateDto extends PickType(ScheduleOccurrenceDto, ['date'] as const) {}

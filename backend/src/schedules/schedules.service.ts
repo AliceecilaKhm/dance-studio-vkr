@@ -1,6 +1,8 @@
 import {
   BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException,
 } from '@nestjs/common';
+import { AttendanceService } from '../attendance/attendance.service';
+import { SetAttendanceDto } from '../attendance/dto/set-attendance.dto';
 import { LessonStatus, LessonType, Role, Weekday } from '../generated/prisma/enums';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -39,7 +41,7 @@ function isWriteConflict(error: unknown): boolean {
 
 @Injectable()
 export class SchedulesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly attendance: AttendanceService) {}
 
   async list({ groupId, trainerId, weekday }: ScheduleQueryDto) {
     const rows = await this.prisma.schedule.findMany({
@@ -48,6 +50,38 @@ export class SchedulesService {
       include: includeNames,
     });
     return rows.map(presentSchedule);
+  }
+
+  async week(date: string) {
+    const start = new Date(date + 'T00:00:00Z');
+    const dayMs = 86400000;
+    const end = new Date(+start + 7 * dayMs);
+    const range = { gte: start, lt: end };
+    const [slots, lessons] = await this.prisma.$transaction([
+      this.prisma.schedule.findMany({ include: includeNames }),
+      this.prisma.lesson.findMany({
+        where: { OR: [{ lessonDate: range }, { originalDate: range }] }, include: includeNames,
+      }),
+    ], { isolationLevel: 'RepeatableRead' });
+    const iso = (d: Date) => d.toISOString().slice(0, 10);
+    const occupied = new Set(lessons.filter(l => l.scheduleId && l.originalDate)
+      .map(l => l.scheduleId + '/' + iso(l.originalDate!)));
+    const saved = lessons.filter(l => l.lessonDate >= start && l.lessonDate < end).map(l => ({
+      key: 'lesson-' + l.id, date: iso(l.lessonDate), title: l.group?.name ?? 'Индивидуальное',
+      trainer: l.trainer.firstName + ' ' + l.trainer.lastName, type: l.type, status: l.status,
+      startTime: l.startTime.toISOString().slice(11, 16), endTime: l.endTime.toISOString().slice(11, 16),
+    }));
+    const planned = slots.flatMap(slot => {
+      const offset = (weekdaysFromSunday.indexOf(slot.weekday) - start.getUTCDay() + 7) % 7;
+      const date = iso(new Date(+start + offset * dayMs));
+      const key = slot.id + '/' + date;
+      if (occupied.has(key)) return [];
+      const { startTime, endTime } = presentSchedule(slot);
+      return [{ key, date, startTime, endTime, title: slot.group.name,
+        trainer: slot.trainer.firstName + ' ' + slot.trainer.lastName,
+        type: LessonType.GROUP, status: LessonStatus.PLANNED }];
+    });
+    return [...planned, ...saved];
   }
 
   async findOne(id: number) {
@@ -99,58 +133,85 @@ export class SchedulesService {
 
     return this.writeSchedule(async tx => {
       const card = await this.readOccurrence(tx, scheduleId, date);
-      const actor = await tx.user.findUnique({
-        where: { id: userId },
-        select: { role: true, trainerId: true, isActive: true },
-      });
-      if (!actor?.isActive || (actor.role !== Role.ADMIN && actor.trainerId !== card.trainerId)) {
-        throw new ForbiddenException('Редактировать можно только своё занятие');
-      }
-
-      const trainerId = dto.trainerId ?? card.trainerId;
-      if (trainerId !== card.trainerId &&
-          !await tx.trainer.findUnique({ where: { id: trainerId }, select: { id: true } })) {
-        throw new NotFoundException('Преподаватель не найден');
-      }
-      const lessonDate = new Date((dto.lessonDate ?? card.lessonDate) + 'T00:00:00Z');
-      const startTime = new Date('1970-01-01T' + (dto.startTime ?? card.startTime) + ':00Z');
-      const endTime = new Date('1970-01-01T' + (dto.endTime ?? card.endTime) + ':00Z');
-      if (startTime >= endTime) throw new BadRequestException('Окончание должно быть позже начала');
-
-      const status = dto.status ?? card.status;
-      const originalDate = new Date(date + 'T00:00:00Z');
-      if (status !== LessonStatus.CANCELLED) {
-        const overlap = { startTime: { lt: endTime }, endTime: { gt: startTime } };
-        const resources = { OR: [{ groupId: card.groupId }, { trainerId }] };
-        const saved = await tx.lesson.findFirst({
-          where: {
-            ...overlap, ...resources, lessonDate, status: { not: LessonStatus.CANCELLED },
-            id: card.lessonId === null ? undefined : { not: card.lessonId },
-          },
-          select: { id: true },
-        });
-        // A materialized occurrence replaces its weekly slot, including moves and cancellations.
-        const planned = await tx.schedule.findFirst({
-          where: {
-            ...overlap, OR: [{ groupId: card.groupId! }, { trainerId }],
-            weekday: weekdaysFromSunday[lessonDate.getUTCDay()],
-            id: +originalDate === +lessonDate ? { not: scheduleId } : undefined,
-            lessons: { none: { originalDate: lessonDate } },
-          },
-          select: { id: true },
-        });
-        if (saved || planned) throw new ConflictException('Группа или преподаватель заняты в это время');
-      }
-
-      const data = { trainerId, lessonDate, startTime, endTime, status };
-      if (card.lessonId === null) {
-        await tx.lesson.create({
-          data: { ...data, type: LessonType.GROUP, groupId: card.groupId, scheduleId, originalDate },
-        });
-      } else {
-        await tx.lesson.update({ where: { id: card.lessonId }, data });
-      }
+      await this.saveOccurrence(tx, card, dto, userId);
       return this.readOccurrence(tx, scheduleId, date);
+    }, true);
+  }
+
+  private async saveOccurrence(
+    tx: Prisma.TransactionClient,
+    card: Awaited<ReturnType<SchedulesService['readOccurrence']>>,
+    dto: UpdateOccurrenceDto,
+    userId: number,
+  ) {
+    const { scheduleId, originalDate: date } = card;
+    const actor = await tx.user.findUnique({
+      where: { id: userId },
+      select: { role: true, trainerId: true, isActive: true },
+    });
+    if (!actor?.isActive || (actor.role !== Role.ADMIN && actor.trainerId !== card.trainerId)) {
+      throw new ForbiddenException('Редактировать можно только своё занятие');
+    }
+
+    const trainerId = dto.trainerId ?? card.trainerId;
+    if (trainerId !== card.trainerId &&
+        !await tx.trainer.findUnique({ where: { id: trainerId }, select: { id: true } })) {
+      throw new NotFoundException('Преподаватель не найден');
+    }
+    const lessonDate = new Date((dto.lessonDate ?? card.lessonDate) + 'T00:00:00Z');
+    const startTime = new Date('1970-01-01T' + (dto.startTime ?? card.startTime) + ':00Z');
+    const endTime = new Date('1970-01-01T' + (dto.endTime ?? card.endTime) + ':00Z');
+    if (startTime >= endTime) throw new BadRequestException('Окончание должно быть позже начала');
+
+    const status = dto.status ?? card.status;
+    const originalDate = new Date(date + 'T00:00:00Z');
+    if (status !== LessonStatus.CANCELLED) {
+      const overlap = { startTime: { lt: endTime }, endTime: { gt: startTime } };
+      const resources = { OR: [{ groupId: card.groupId }, { trainerId }] };
+      const saved = await tx.lesson.findFirst({
+        where: {
+          ...overlap, ...resources, lessonDate, status: { not: LessonStatus.CANCELLED },
+          id: card.lessonId === null ? undefined : { not: card.lessonId },
+        },
+        select: { id: true },
+      });
+      // A materialized occurrence replaces its weekly slot, including moves and cancellations.
+      const planned = await tx.schedule.findFirst({
+        where: {
+          ...overlap, OR: [{ groupId: card.groupId! }, { trainerId }],
+          weekday: weekdaysFromSunday[lessonDate.getUTCDay()],
+          id: +originalDate === +lessonDate ? { not: scheduleId } : undefined,
+          lessons: { none: { originalDate: lessonDate } },
+        },
+        select: { id: true },
+      });
+      if (saved || planned) throw new ConflictException('Группа или преподаватель заняты в это время');
+    }
+
+    const data = { trainerId, lessonDate, startTime, endTime, status };
+    if (card.lessonId === null) {
+      const lesson = await tx.lesson.create({
+        data: { ...data, type: LessonType.GROUP, groupId: card.groupId, scheduleId, originalDate },
+      });
+      return lesson.id;
+    }
+    await tx.lesson.update({ where: { id: card.lessonId }, data });
+    return card.lessonId;
+  }
+
+  occurrenceRoster(scheduleId: number, date: string, userId: number) {
+    return this.prisma.$transaction(async tx => {
+      const card = await this.readOccurrence(tx, scheduleId, date);
+      if (card.lessonId !== null) return this.attendance.readRoster(tx, card.lessonId, userId);
+      return this.attendance.previewGroup(tx, card.groupId!, card.trainerId, userId);
+    }, { isolationLevel: 'RepeatableRead' });
+  }
+
+  markOccurrence(scheduleId: number, date: string, childId: number, userId: number, dto: SetAttendanceDto) {
+    return this.writeSchedule(async tx => {
+      const card = await this.readOccurrence(tx, scheduleId, date);
+      const lessonId = card.lessonId ?? await this.saveOccurrence(tx, card, {}, userId);
+      return this.attendance.saveMark(tx, lessonId, childId, userId, dto);
     }, true);
   }
 

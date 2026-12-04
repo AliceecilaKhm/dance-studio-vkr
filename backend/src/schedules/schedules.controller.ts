@@ -1,10 +1,11 @@
 import {
-  Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, Req,
+  Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Query, Req,
 } from '@nestjs/common';
+import { SetAttendanceDto } from '../attendance/dto/set-attendance.dto';
 import { Roles } from '../auth/roles.decorator';
 import { Role } from '../generated/prisma/enums';
 import { CreateScheduleDto } from './dto/create-schedule.dto';
-import { ScheduleIdDto, ScheduleOccurrenceDto, ScheduleQueryDto } from './dto/schedule-query.dto';
+import { CalendarDateDto, OccurrenceAttendanceParams, ScheduleIdDto, ScheduleOccurrenceDto, ScheduleQueryDto } from './dto/schedule-query.dto';
 import { UpdateOccurrenceDto } from './dto/update-occurrence.dto';
 import { UpdateScheduleDto } from './dto/update-schedule.dto';
 import { SchedulesService } from './schedules.service';
@@ -18,6 +19,11 @@ export class SchedulesController {
     return this.schedules.list(query);
   }
 
+  @Get('week/:date')
+  week(@Param() params: CalendarDateDto) {
+    return this.schedules.week(params.date);
+  }
+
   @Get(':id')
   findOne(@Param() params: ScheduleIdDto) {
     return this.schedules.findOne(params.id);
@@ -26,6 +32,20 @@ export class SchedulesController {
   @Get(':id/occurrences/:date')
   occurrence(@Param() params: ScheduleOccurrenceDto) {
     return this.schedules.occurrence(params.id, params.date);
+  }
+
+  @Get(':id/occurrences/:date/attendance')
+  occurrenceRoster(@Param() params: ScheduleOccurrenceDto, @Req() request: { user: { id: number } }) {
+    return this.schedules.occurrenceRoster(params.id, params.date, request.user.id);
+  }
+
+  @Put(':id/occurrences/:date/attendance/:childId')
+  markOccurrence(
+    @Param() params: OccurrenceAttendanceParams,
+    @Body() dto: SetAttendanceDto,
+    @Req() request: { user: { id: number } },
+  ) {
+    return this.schedules.markOccurrence(params.id, params.date, params.childId, request.user.id, dto);
   }
 
   @Patch(':id/occurrences/:date')

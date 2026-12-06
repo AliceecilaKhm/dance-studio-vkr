@@ -2,9 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { PrismaService } from '../prisma/prisma.service';
-import { NotFoundException, ConflictException } from '@nestjs/common';
+import { BadRequestException, NotFoundException, ConflictException } from '@nestjs/common';
 import { hash } from 'argon2';
 import { Prisma } from '../generated/prisma/client';
+
+const publicUser = { id: true, login: true, role: true, isActive: true, createdAt: true, trainerId: true } as const;
 
 @Injectable()
 export class UsersService {
@@ -18,13 +20,7 @@ export class UsersService {
           login: createUserDto.login,
           passwordHash: passwordHash,
         },
-        select: {
-          id: true,
-          login: true,
-          role: true,
-          isActive: true,
-          createdAt: true,
-        },
+        select: publicUser,
       });
     } catch (error) {
       if (
@@ -42,13 +38,7 @@ export class UsersService {
 
   async findAll() {
     return await this.prisma.user.findMany({
-      select: {
-        id: true,
-        login: true,
-        role: true,
-        isActive: true,
-        createdAt: true,
-      },
+      select: publicUser,
     });
   }
 
@@ -57,13 +47,7 @@ export class UsersService {
       where: {
         id: id,
       },
-      select: {
-        id: true,
-        login: true,
-        role: true,
-        isActive: true,
-        createdAt: true,
-      },
+      select: publicUser,
     });
     if (!user) {
       throw new NotFoundException('Пользователь не найден');
@@ -86,8 +70,26 @@ export class UsersService {
   return user
   }
 
-  update(id: number, updateUserDto: UpdateUserDto) {
-    return `This action updates a #${id} user`;
+  async update(id: number, { trainerId }: UpdateUserDto) {
+    const user = await this.findOne(id);
+    if (user.role !== 'TRAINER') {
+      throw new BadRequestException('Карточку можно привязать только к логину преподавателя');
+    }
+
+    try {
+      return await this.prisma.user.update({
+        where: { id, role: 'TRAINER' },
+        data: { trainerId },
+        select: publicUser,
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2002') throw new ConflictException('Эта карточка уже привязана к другому логину');
+        if (error.code === 'P2003') throw new NotFoundException('Карточка преподавателя не найдена');
+        if (error.code === 'P2025') throw new NotFoundException('Учётная запись преподавателя не найдена');
+      }
+      throw error;
+    }
   }
 
   remove(id: number) {

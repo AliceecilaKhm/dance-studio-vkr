@@ -36,7 +36,7 @@ export class AttendanceService {
     const lesson = await tx.lesson.findUnique({
       where: { id: lessonId },
       select: {
-        trainerId: true, groupId: true, status: true,
+        trainerId: true, groupId: true, status: true, type: true,
         subscription: { select: { childId: true } },
       },
     });
@@ -47,6 +47,7 @@ export class AttendanceService {
     // Keep existing marks accessible even after a child moves out of the group.
     const participants: Prisma.ChildWhereInput = lesson.subscription
       ? { id: lesson.subscription.childId }
+      : lesson.type === 'ONE_TIME' ? { subscriptions: {some: {bookings: {some: {lessonId}}}} }
       : { OR: [{ groupId: lesson.groupId!, status: 'ACTIVE' }, { attendance: { some: { lessonId } } }] };
     return { status: lesson.status, participants };
   }

@@ -79,6 +79,7 @@ model Trainer {
   phone          String
   specialization String
 
+  tariffs Tariff[]
   user User?
   groups GroupTrainer[]
   schedules Schedule[]
@@ -140,6 +141,7 @@ enum SubscriptionStatus {
 }
 
 enum LessonType {
+  ONE_TIME
   GROUP
   INDIVIDUAL
 }
@@ -158,6 +160,11 @@ model Tariff {
   price        Decimal    @db.Decimal(12, 2)
   lessonCount  Int?
   durationDays Int?
+  isActive     Boolean    @default(true)
+
+  trainerId Int?
+  trainer Trainer? @relation(fields: [trainerId], references: [id], onDelete: Restrict)
+  @@index([trainerId])
 
   group         Group?         @relation(fields: [groupId], references: [id], onDelete: Restrict)
   subscriptions Subscription[]
@@ -173,8 +180,7 @@ model Subscription {
   trainerId      Int?
   startDate      DateTime           @db.Date
   endDate        DateTime           @db.Date
-  /// First day of the billing month for the regular monthly subscription.
-  /// Additional subscriptions leave this field null.
+
   billingMonth   DateTime?          @db.Date
   discountAmount Decimal            @default(0) @db.Decimal(12, 2)
   finalPrice     Decimal            @db.Decimal(12, 2)
@@ -184,6 +190,8 @@ model Subscription {
   tariff  Tariff   @relation(fields: [tariffId], references: [id], onDelete: Restrict)
   trainer Trainer? @relation(fields: [trainerId], references: [id], onDelete: Restrict)
   lessons Lesson[]
+  payments Payment[]
+  bookings LessonBooking[]
 
   @@unique([childId, billingMonth])
   @@index([tariffId])
@@ -209,6 +217,7 @@ model Lesson {
   trainer      Trainer       @relation(fields: [trainerId], references: [id], onDelete: Restrict)
   schedule     Schedule?     @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
   attendance   Attendance[]
+  bookings LessonBooking[]
 
   @@unique([scheduleId, originalDate])
   @@index([lessonDate, startTime])
@@ -216,6 +225,16 @@ model Lesson {
   @@index([trainerId, lessonDate])
   @@index([subscriptionId])
   @@map("lessons")
+}
+
+model LessonBooking {
+  lessonId Int
+  subscriptionId Int
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  @@id([lessonId, subscriptionId])
+  @@index([subscriptionId])
+  @@map("lesson_bookings")
 }
 
 model Attendance {
@@ -231,4 +250,23 @@ model Attendance {
   @@unique([lessonId, childId])
   @@index([childId])
   @@map("attendance")
+}
+
+enum PaymentMethod {
+  CASH
+  TRANSFER
+}
+
+model Payment {
+  id             Int           @id @default(autoincrement())
+  subscriptionId Int
+  amount         Decimal       @db.Decimal(12, 2)
+  paymentDate    DateTime      @db.Date
+  method         PaymentMethod
+  note           String?
+  requestId      String        @db.Uuid
+  subscription   Subscription  @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+
+  @@unique([subscriptionId, requestId])
+  @@map("payments")
 }

@@ -1,3 +1,4 @@
+import { BillingModule } from './billing/billing.module';
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -13,7 +14,7 @@ import { AttendanceModule } from './attendance/attendance.module';
 
 
 @Module({
-  imports: [PrismaModule, ConfigModule.forRoot({isGlobal: true}), UsersModule, AuthModule, GroupsModule, ChildrenModule, TrainersModule, SchedulesModule, AttendanceModule],
+  imports: [PrismaModule, ConfigModule.forRoot({isGlobal: true}), UsersModule, AuthModule, GroupsModule, ChildrenModule, TrainersModule, SchedulesModule, AttendanceModule, BillingModule],
   controllers: [AppController],
   providers: [AppService],
 })

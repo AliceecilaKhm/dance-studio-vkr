@@ -11,6 +11,9 @@ import { ScheduleQueryDto } from './dto/schedule-query.dto';
 import { UpdateOccurrenceDto } from './dto/update-occurrence.dto';
 import { UpdateScheduleDto } from './dto/update-schedule.dto';
 
+import type { Actor } from '../billing/billing.service';
+import { CreateExtraLessonDto, EditExtraLessonDto } from './dto/extra-lesson.dto';
+
 const weekdaysFromSunday: Weekday[] = [
   Weekday.SUNDAY, Weekday.MONDAY, Weekday.TUESDAY, Weekday.WEDNESDAY,
   Weekday.THURSDAY, Weekday.FRIDAY, Weekday.SATURDAY,
@@ -67,7 +70,8 @@ export class SchedulesService {
     const occupied = new Set(lessons.filter(l => l.scheduleId && l.originalDate)
       .map(l => l.scheduleId + '/' + iso(l.originalDate!)));
     const saved = lessons.filter(l => l.lessonDate >= start && l.lessonDate < end).map(l => ({
-      key: 'lesson-' + l.id, date: iso(l.lessonDate), title: l.group?.name ?? 'Индивидуальное',
+      key: 'lesson-' + l.id, date: iso(l.lessonDate), title: l.group?.name ?? (l.type === 'ONE_TIME' ? 'Разовое занятие' : 'Индивидуальное'),
+      scheduleId: l.scheduleId, originalDate: l.originalDate ? iso(l.originalDate) : null, trainerId: l.trainerId,
       trainer: l.trainer.firstName + ' ' + l.trainer.lastName, type: l.type, status: l.status,
       startTime: l.startTime.toISOString().slice(11, 16), endTime: l.endTime.toISOString().slice(11, 16),
     }));
@@ -189,14 +193,20 @@ export class SchedulesService {
     }
 
     const data = { trainerId, lessonDate, startTime, endTime, status };
-    if (card.lessonId === null) {
-      const lesson = await tx.lesson.create({
+    const lesson = card.lessonId === null ? await tx.lesson.create({
         data: { ...data, type: LessonType.GROUP, groupId: card.groupId, scheduleId, originalDate },
-      });
-      return lesson.id;
+      }) : await tx.lesson.update({ where: { id: card.lessonId }, data });
+    if (card.status !== status || lessonDate.toISOString().slice(0,10) !== card.lessonDate) {
+      await tx.lessonBooking.deleteMany({where:{lessonId:lesson.id}});
+      if (status === 'COMPLETED') {
+        const plans = await tx.subscription.findMany({where:{
+          tariff:{type:'MONTHLY_GROUP',groupId:card.groupId},status:{not:'CANCELLED'},
+          startDate:{lte:lessonDate},endDate:{gte:lessonDate}
+        },select:{id:true}});
+        await tx.lessonBooking.createMany({data:plans.map(p=>({lessonId:lesson.id,subscriptionId:p.id}))});
+      }
     }
-    await tx.lesson.update({ where: { id: card.lessonId }, data });
-    return card.lessonId;
+    return lesson.id;
   }
 
   occurrenceRoster(scheduleId: number, date: string, userId: number) {
@@ -213,6 +223,71 @@ export class SchedulesService {
       const lessonId = card.lessonId ?? await this.saveOccurrence(tx, card, {}, userId);
       return this.attendance.saveMark(tx, lessonId, childId, userId, dto);
     }, true);
+  }
+
+  private async checkExtraTime(tx: Prisma.TransactionClient, trainerId: number, date: Date, start: Date, end: Date, id?: number) {
+    if (start >= end) throw new BadRequestException('Окончание должно быть позже начала');
+    const overlap = { trainerId, startTime: {lt: end}, endTime: {gt: start} };
+    const saved = await tx.lesson.findFirst({where: {...overlap, lessonDate: date, status: {not:'CANCELLED'}, id: id ? {not:id} : undefined}});
+    const planned = await tx.schedule.findFirst({where: {...overlap, weekday: weekdaysFromSunday[date.getUTCDay()], lessons: {none: {originalDate: date}}}});
+    if (saved || planned) throw new ConflictException('Преподаватель занят в это время');
+  }
+
+  private async extraPlans(tx: Prisma.TransactionClient, ids: number[], actor: Actor, type: 'INDIVIDUAL'|'ONE_TIME', date: Date, existingId?: number) {
+    if (!ids.length || (type === 'INDIVIDUAL' && ids.length !== 1))
+      throw new BadRequestException('Для индивидуального занятия выберите одного ученика');
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM subscriptions WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`);
+    const plans = await tx.subscription.findMany({where:{id:{in:ids}}, include:{
+      tariff:true, child:{select:{status:true}}, _count:{select:{bookings:{where:{
+        lessonId: existingId ? {not:existingId} : undefined, lesson:{status:{not:'CANCELLED'}}
+      }}}}
+    }});
+    if (plans.length !== ids.length) throw new NotFoundException('Абонемент не найден');
+    const trainerId = plans[0].trainerId;
+    if (!trainerId || plans.some(p => p.trainerId !== trainerId) || (actor.role !== Role.ADMIN && trainerId !== actor.trainerId))
+      throw new ForbiddenException('Выберите абонементы одного преподавателя, доступные вашему логину');
+    if (new Set(plans.map(p=>p.childId)).size !== plans.length)
+      throw new BadRequestException('Выберите один абонемент на каждого ученика');
+    for (const p of plans) {
+      if (p.tariff.type !== type || p.status === 'CANCELLED' || (!existingId && (p.status !== 'ACTIVE' || p.child.status !== 'ACTIVE')) || date < p.startDate || date > p.endDate)
+        throw new ConflictException('Проверьте тип, срок действия и статус абонемента');
+      if (p.tariff.lessonCount !== null && p._count.bookings >= p.tariff.lessonCount)
+        throw new ConflictException('Все занятия этого абонемента уже проведены или запланированы');
+    }
+    return trainerId;
+  }
+
+  createExtra(dto: CreateExtraLessonDto, actor: Actor) {
+    return this.writeSchedule(async tx => {
+      const lessonDate = new Date(dto.date + 'T00:00:00Z');
+      const startTime = new Date('1970-01-01T' + dto.startTime + ':00Z');
+      const endTime = new Date('1970-01-01T' + dto.endTime + ':00Z');
+      const trainerId = await this.extraPlans(tx, dto.subscriptionIds, actor, dto.type, lessonDate);
+      await this.checkExtraTime(tx, trainerId, lessonDate, startTime, endTime);
+      return tx.lesson.create({data:{lessonDate, startTime, endTime, trainerId, type:dto.type,
+        subscriptionId:dto.type === 'INDIVIDUAL' ? dto.subscriptionIds[0] : null,
+        bookings:{create:dto.subscriptionIds.map(subscriptionId=>({subscriptionId}))}
+      }});
+    });
+  }
+
+  editExtra(id: number, dto: EditExtraLessonDto, actor: Actor) {
+    return this.writeSchedule(async tx => {
+      const lesson = await tx.lesson.findUnique({where:{id},include:{bookings:true}});
+      if (!lesson || lesson.type === 'GROUP') throw new NotFoundException('Дополнительное занятие не найдено');
+      if (actor.role !== Role.ADMIN && actor.trainerId !== lesson.trainerId)
+        throw new ForbiddenException('Можно изменить только своё занятие');
+      const lessonDate = dto.lessonDate ? new Date(dto.lessonDate + 'T00:00:00Z') : lesson.lessonDate;
+      const startTime = dto.startTime ? new Date('1970-01-01T'+dto.startTime+':00Z') : lesson.startTime;
+      const endTime = dto.endTime ? new Date('1970-01-01T'+dto.endTime+':00Z') : lesson.endTime;
+      if (startTime >= endTime) throw new BadRequestException('Окончание должно быть позже начала');
+      const status = dto.status ?? lesson.status;
+      if (status !== 'CANCELLED') {
+        await this.extraPlans(tx, lesson.bookings.map(b=>b.subscriptionId), actor, lesson.type, lessonDate, id);
+        await this.checkExtraTime(tx, lesson.trainerId, lessonDate, startTime, endTime, id);
+      }
+      return tx.lesson.update({where:{id},data:{lessonDate,startTime,endTime,status}});
+    });
   }
 
   create(dto: CreateScheduleDto) {

@@ -17,7 +17,7 @@ export class AuthController {
 me(
   @Req()
   request: {
-    user?: { id: number; login: string; role: string };
+    user?: { id: number; login: string; role: string; trainerId: number | null };
   },
 ) {
   return request.user;

@@ -30,7 +30,7 @@ export class JwtAuthGuard implements CanActivate {
 
     const request = context.switchToHttp().getRequest<{
       headers: { authorization?: string };
-      user?: { id: number; login: string; role: string };
+      user?: { id: number; login: string; role: string; trainerId: number | null };
     }>();
 
     const [type, token] = request.headers.authorization?.split(' ') ?? [];
@@ -72,6 +72,7 @@ export class JwtAuthGuard implements CanActivate {
       id: user.id,
       login: user.login,
       role: user.role,
+      trainerId: user.trainerId,
     };
 
     return true;

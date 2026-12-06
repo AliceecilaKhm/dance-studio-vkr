@@ -10,6 +10,9 @@ import { UpdateOccurrenceDto } from './dto/update-occurrence.dto';
 import { UpdateScheduleDto } from './dto/update-schedule.dto';
 import { SchedulesService } from './schedules.service';
 
+import { CreateExtraLessonDto, EditExtraLessonDto } from './dto/extra-lesson.dto';
+import type { Actor } from '../billing/billing.service';
+
 @Controller('schedules')
 export class SchedulesController {
   constructor(private readonly schedules: SchedulesService) {}
@@ -22,6 +25,16 @@ export class SchedulesController {
   @Get('week/:date')
   week(@Param() params: CalendarDateDto) {
     return this.schedules.week(params.date);
+  }
+
+  @Post('extra')
+  createExtra(@Body() dto: CreateExtraLessonDto, @Req() req: {user: Actor}) {
+    return this.schedules.createExtra(dto, req.user);
+  }
+
+  @Patch('extra/:id')
+  editExtra(@Param() params: ScheduleIdDto, @Body() dto: EditExtraLessonDto, @Req() req: {user: Actor}) {
+    return this.schedules.editExtra(params.id, dto, req.user);
   }
 
   @Get(':id')

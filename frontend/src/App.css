@@ -404,7 +404,12 @@ button i {
   color: var(--muted-text);
 }
 
-.cancelled {
+.tabs.lesson-actions { align-items: flex-end; flex-wrap: wrap; }
+.lesson-actions > button { min-height: 2.75rem; }
+.edit-fields .recurrence-choice { display: flex; align-items: center; gap: .55rem; width: fit-content; cursor: pointer; }
+.recurrence-choice input[type=checkbox] { width: 1rem; height: 1rem; padding: 0; margin: 0; flex: none; }
+.event.cancelled {
+  opacity: .55;
   text-decoration: line-through;
 }
 
@@ -744,3 +749,12 @@ dialog::backdrop {
 .completed-tasks summary { cursor: pointer; }
 .completed-tasks .task-list span { color: var(--soft); text-decoration: line-through; }
 @media (max-width:900px) { .reminder-page { grid-template-columns: minmax(0,1fr); } }
+
+/* Keep the names on short individual lessons when the calendar collapses their header. */
+.event[data-indexed=true][data-show-details=true] .surname {
+  position: static;
+  visibility: visible;
+  white-space: nowrap;
+  padding-inline: 0;
+}
+.event[data-indexed=true][data-show-details=true] :is(b,time,em) { display: none; }

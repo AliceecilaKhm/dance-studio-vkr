@@ -168,7 +168,7 @@ export function TariffForm({
             </select>
           </label>
           {groups.status && <p role="status">{groups.status}</p>}
-          <label>
+          {!monthly && <label>
             Количество занятий
             <input
               name="lessonCount"
@@ -176,7 +176,7 @@ export function TariffForm({
               min="1"
               placeholder="По желанию"
             />
-          </label>
+          </label>}
           {monthly ? (
             <small>
               При сохранении ученикам группы будут выданы абонементы за текущий
@@ -256,7 +256,7 @@ export function SubscriptionForm({
   if (!extras.length)
     return (
       <p>
-        Для оформления нужен действующий разовый или индивидуальный тариф. Создайте его во вкладке «Тарифы».
+        Для оформления нужен действующий совмещённый или индивидуальный тариф. Создайте его во вкладке «Тарифы».
       </p>
     )
   return (

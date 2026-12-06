@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Entry } from './Calendar'
+import { ExtraForm } from './LessonDraft'
 import { attendancePath } from './lesson-access'
 import { api, ApiError } from './studio-api'
 import { fullName, useList } from './studio-data'
 import type { Person, Trainer } from './studio-data'
 import Editor, { Modal } from './Editor'
-import { slotLabel, weekdays } from './schedule-data'
-import type { Slot } from './schedule-data'
+import { slotLabel, weekdays, roomField } from './schedule-data'
+import type { Slot, Room } from './schedule-data'
 type Mark = {
   childId: number
   isPresent: boolean | null
@@ -15,12 +16,21 @@ type Mark = {
 }
 type Row = Omit<Person, 'id'> & Mark
 type Card = {
+  roomId: number | null
+  roomName: string | null
   lessonId: number | null
   trainerId: number
   lessonDate: string
   status: string
   startTime: string
   endTime: string
+}
+function ExtraLessonEditor({entry,token,saved}:{entry:Entry;token:string;saved:()=>void}) {
+  const id = Number(entry.key.slice(7))
+  const roster = useList<number>('/schedules/extra/' + id + '/participants',token)
+  if (roster.status) return <p role="status">{roster.status}</p>
+  return <ExtraForm type={entry.type === 'INDIVIDUAL' ? 'INDIVIDUAL' : 'ONE_TIME'} date={entry.date} hour={Number(entry.startTime.slice(0,2))}
+    existing={{id,roomId:entry.roomId,trainerId:entry.trainerId!,ids:roster.items,startTime:entry.startTime,endTime:entry.endTime}} token={token} saved={saved}/>
 }
 function MarkRow({
   row,
@@ -58,7 +68,7 @@ function MarkRow({
 }
 const statuses = [
   { value: 'PLANNED', label: 'Запланировано' },
-  { value: 'COMPLETED', label: 'Завершено' },
+  { value: 'COMPLETED', label: 'Проведено' },
   { value: 'CANCELLED', label: 'Отменено' },
 ]
 export default function LessonCard({
@@ -88,6 +98,7 @@ export default function LessonCard({
   const [denied,setDenied] = useState(false)
   const [loadError,setLoadError] = useState('')
   const [attempt,setAttempt] = useState(0)
+  const rooms = useList<Room>('/rooms', token)
   const slots = useList<Slot>('/schedules', token),
     trainers = useList<Trainer>('/trainers', token)
   const [slotId, date] = slotKey.split('/')
@@ -98,7 +109,7 @@ export default function LessonCard({
   const assignedTrainer = card?.trainerId ?? entry.trainerId
   const canEdit = !denied && (admin || (assignedTrainer != null
     ? assignedTrainer === viewerTrainerId : !individual && rows !== null))
-  const shouldLoadRoster = !individual && (attendance || (!admin && assignedTrainer == null))
+  const shouldLoadRoster = individual ? admin || (viewerTrainerId != null && viewerTrainerId === assignedTrainer) : attendance || (!admin && assignedTrainer == null)
   const [status, setStatus] = useState(entry.status)
   const [savingStatus, setSavingStatus] = useState(false)
   const statusPath = extra ? '/schedules/extra/' + lessonId : slotKey ? occurrence : null
@@ -206,7 +217,11 @@ export default function LessonCard({
         {entry.endTime}
       </p>
       <p>{entry.trainer}</p>
-      <div className="tabs" aria-label="Действия с занятием">
+      <p>Зал: {(card ? card.roomName : entry.roomName) ?? 'не назначен'}</p>
+      {individual && canEdit && <p>Ученик: {rows?.length
+        ? [rows[0].lastName, rows[0].firstName, rows[0].middleName].filter(Boolean).join(' ')
+        : rows ? 'не назначен' : loadError ? 'не удалось загрузить' : 'загрузка…'}</p>}
+      <div className="tabs lesson-actions" aria-label="Действия с занятием">
         <label>Статус занятия
           <select value={status} disabled={!canEdit || !statusPath || savingStatus || (!extra && !card)}
             onChange={event => void changeStatus(event.target.value)}>
@@ -220,12 +235,14 @@ export default function LessonCard({
       {loadError && <p role="alert">{loadError} <button onClick={()=>setAttempt(a=>a+1)}>Повторить</button></p>}
       {!attendance && canEdit && extra && <>
         <button onClick={()=>setEdit(!edit)}>{edit ? 'Отменить редактирование' : 'Изменить'}</button>
-        {edit && <Editor path={'/schedules/extra/' + lessonId} token={token} method="PATCH" unchanged={close}
+        {edit && status === 'PLANNED' ?
+          <ExtraLessonEditor entry={entry} token={token} saved={()=>{changed();close()}}/> : edit && (rooms.status || <Editor path={'/schedules/extra/' + lessonId} token={token} method="PATCH" unchanged={close}
           saved={()=>{changed();close()}} fields={[
+            roomField(rooms.items, entry.roomId),
             {name:'lessonDate',label:'Дата проведения',type:'date',value:entry.date},
             {name:'startTime',label:'Начало',type:'time',value:entry.startTime},
             {name:'endTime',label:'Окончание',type:'time',value:entry.endTime},
-          ]}/>}
+          ]}/>)}
       </>}
       {!attendance && canEdit && entry.type === 'GROUP' && (
         <button disabled={finding || (!isSaved && !card)} onClick={toggleEdit}>
@@ -256,7 +273,7 @@ export default function LessonCard({
           <button>Открыть</button>
         </form>
       )}
-      {!attendance && edit && card ? (
+      {!attendance && edit && card ? (rooms.status ||
         <Editor
           path={occurrence}
           method="PATCH"
@@ -267,6 +284,7 @@ export default function LessonCard({
             close()
           }}
           fields={[
+            roomField(rooms.items, card.roomId),
             {
               name: 'lessonDate',
               label: 'Дата проведения',

@@ -18,7 +18,18 @@ export const labels = [
   'Пятница',
   'Суббота',
 ]
+export type Room = { id: number; name: string }
+
+export function roomField(rooms: Room[], value?: number | null) {
+  return {
+    name: 'roomId', label: 'Зал', numeric: true, value,
+    options: rooms.map(room => ({ value: room.id, label: room.name })),
+  }
+}
+
 export type Slot = {
+  roomId: number | null
+  roomName: string | null
   id: number
   groupId: number
   trainerId: number
@@ -36,6 +47,6 @@ export function slotLabel(s: Slot) {
     ' · ' +
     s.group.name +
     ' · ' +
-    fullName(s.trainer)
+    [fullName(s.trainer), s.roomName].filter(Boolean).join(' · ')
   )
 }

@@ -1,7 +1,7 @@
 import StudioHeader from './StudioHeader'
 import { useList, type Trainer } from './studio-data'
 import type { CSSProperties } from 'react'
-import {ownedLessons} from './lesson-access'
+import {attendancePath, ownedLessons} from './lesson-access'
 import LessonCard from './LessonCard'
 import {WeeklySettings} from './ScheduleTools'
 import LessonDraft from './LessonDraft'
@@ -10,6 +10,8 @@ import { api } from './studio-api'
 
 export type Entry = {
   scheduleId?: number | null; originalDate?: string | null; trainerId?: number
+  roomId?: number | null
+  roomName?: string | null
   key: string; date: string; title: string; trainer: string
   startTime: string; endTime: string; type: string; status: string
 }
@@ -70,6 +72,14 @@ export default function Calendar({token,admin,viewerTrainerId}: {token: string; 
   const [start, setStart] = useState(() => addDays(today, -((today.getDay()+6)%7)))
   const [data, setData] = useState<{week: string; entries: Entry[]; error?: string}>()
   const [revision, retry] = useState(0)
+  useEffect(()=>{
+    const next = data?.entries.filter(e=>e.type==='GROUP' && e.status==='PLANNED')
+      .map(e=>Date.parse(e.date+'T'+e.endTime+':00+03:00')).sort((a,b)=>a-b)[0]
+    if (!next) return
+    const delay = Math.min(Math.max(1000,next-Date.now()+250),2147483647)
+    const timer = window.setTimeout(()=>retry(v=>v+1),delay)
+    return ()=>window.clearTimeout(timer)
+  },[data])
   const [settings,setSettings]=useState(false)
   const [detail, setDetail] = useState<Entry | null>(null)
   const [draft,setDraft] = useState<{date:string;hour:number}|null>(null)
@@ -99,6 +109,32 @@ export default function Calendar({token,admin,viewerTrainerId}: {token: string; 
   const matching = mine && access?.source === data ? access?.keys : undefined
   const current = data?.week === week ? data : undefined
   const allEntries = current?.entries ?? []
+  const [students, setStudents] = useState<{source: typeof current; names: Map<string,string>}>()
+  useEffect(() => {
+    if (!current || current.error) return
+    const lessons = current.entries.filter(entry => entry.type === 'INDIVIDUAL' &&
+      (admin || (viewerTrainerId != null && entry.trainerId === viewerTrainerId)))
+    if (!lessons.length) return
+    const abort = new AbortController()
+    const names = new Map<string,string>()
+    let next = 0
+    async function readStudents() {
+      while (!abort.signal.aborted && next < lessons.length) {
+        const {key} = lessons[next++]
+        try {
+          const roster = await api<{students: {lastName:string}[]}>(attendancePath(key), token, {signal:abort.signal})
+          if (roster.students[0]) names.set(key, roster.students[0].lastName)
+        } catch {
+          // A roster can become unavailable if the assigned teacher changes.
+        }
+      }
+    }
+    void Promise.all(Array.from({length:Math.min(3,lessons.length)}, readStudents)).then(() => {
+      if (!abort.signal.aborted) setStudents({source:current,names})
+    })
+    return () => abort.abort()
+  }, [current,admin,viewerTrainerId,token])
+  const studentNames = students?.source === current ? students?.names : undefined
   const [teacher, setTeacher] = useState('')
   const { items: trainers } = useList<Trainer>('/trainers', token)
   const roster = new Map(trainers.map(t => [t.firstName + ' ' + t.lastName, t]))
@@ -132,7 +168,7 @@ export default function Calendar({token,admin,viewerTrainerId}: {token: string; 
     const observer=new ResizeObserver(measure)
     observer.observe(node)
     return ()=>observer.disconnect()
-  },[current,teacher,trainers])
+  },[current,teacher,trainers,studentNames])
   // Use the entire week so selecting a teacher does not shift the time axis.
   const occupied = new Set<number>()
   for (const entry of allEntries) {
@@ -179,18 +215,22 @@ export default function Calendar({token,admin,viewerTrainerId}: {token: string; 
                 aria-label={`Новое занятие, ${dateKey(d)}, ${hour}:00`}
                 onClick={()=>setDraft({date:dateKey(d),hour})}/>
             })}
-            {columnsByDay[i].map(({entry,lane,total})=>
-              <button key={entry.key} data-trainer={entry.trainer} className={'event '+entry.type.toLowerCase()+(matching&&!matching.has(entry.key)?' muted':'')+(entry.status==='CANCELLED'?' cancelled':'')}
-                title={[entry.title, entry.trainer, entry.startTime, entry.endTime].join(' · ')}
-                aria-label={[entry.title,entry.startTime,entry.endTime,entry.trainer].join(', ')}
+            {columnsByDay[i].map(({entry,lane,total})=>{
+              const trainer = roster.get(entry.trainer)?.lastName ?? entry.trainer.replace(/^\S+\s+/,'')
+              const caption = [trainer, studentNames?.get(entry.key), entry.roomName].filter(Boolean).join(' · ')
+              const description = [entry.title, entry.startTime+'–'+entry.endTime, caption].join(', ')
+              return <button key={entry.key} data-trainer={entry.trainer} className={'event '+entry.type.toLowerCase()+(matching&&!matching.has(entry.key)?' muted':'')+(entry.status==='CANCELLED'?' cancelled':'')}
+                title={description}
+                aria-label={description}
+                data-show-details={Boolean(studentNames?.has(entry.key) || entry.roomName)}
                 onClick={()=>setDetail(entry)} style={{
                   '--trainer-color': trainerColor(roster.get(entry.trainer)?.id, entry.trainer),
                   top: 100 * (hours.indexOf(Math.floor(minutes(entry.startTime) / 60)) + minutes(entry.startTime) % 60 / 60) / hours.length + '%',
                   height:'calc('+100*(minutes(entry.endTime)-minutes(entry.startTime))/(60*hours.length)+'% - 2px)',
                   left:`calc(${100*lane/total}% + 2px)`, width:`calc(${100/total}% - 4px)`
-                } as CSSProperties}><time>{entry.startTime}–{entry.endTime}</time><b>{entry.title}</b><span className="surname">{roster.get(entry.trainer)?.lastName ?? entry.trainer.replace(/^\S+\s+/,'')}</span>{legend.includes(entry.trainer) && <em>{legend.indexOf(entry.trainer)+1}</em>}
+                } as CSSProperties}><time>{entry.startTime}–{entry.endTime}</time><b>{entry.title}</b><span className="surname">{caption}</span>{legend.includes(entry.trainer) && <em>{legend.indexOf(entry.trainer)+1}</em>}
                 {entry.status==='CANCELLED' && <span>Отменено</span>}
-              </button>)}
+              </button>})}
           </div>)}
           <div className="end-hour">{clock(hours[hours.length - 1] + 1)}</div>
         </div>

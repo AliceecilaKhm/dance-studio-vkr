@@ -4,8 +4,9 @@ import type { Field } from './Editor'
 import { api } from './studio-api'
 import { fullName, useList } from './studio-data'
 import type { Group, Trainer } from './studio-data'
-import { weekdays, labels, slotLabel } from './schedule-data'
-import type { Slot } from './schedule-data'
+import { studioDate } from './billing-data'
+import { weekdays, labels, slotLabel, roomField } from './schedule-data'
+import type { Slot, Room } from './schedule-data'
 export function SlotForm({
   token,
   slot,
@@ -23,13 +24,16 @@ export function SlotForm({
 }) {
   const groups = useList<Group>('/groups', token),
     trainers = useList<Trainer>('/trainers', token)
+  const rooms = useList<Room>('/rooms', token)
   const fields: Field[] = [
+    roomField(rooms.items, slot?.roomId),
+    ...(!slot ? [{name:'startsOn',label:'Начиная с даты',type:'date',value:date ?? studioDate()}] : []),
     {
       name: 'weekday',
       label: 'Каждую неделю',
       value:
         slot?.weekday ??
-        weekdays[new Date((date ?? '2026-01-05') + 'T12:00:00').getDay()],
+        weekdays[new Date((date ?? studioDate()) + 'T12:00:00').getDay()],
       options: weekdays.map((value, i) => ({ value, label: labels[i] })),
     },
     {
@@ -65,7 +69,7 @@ export function SlotForm({
         Действует для повторяющихся занятий. Сохранённые карточки отдельных дат
         сохраняют свои параметры.
       </p>
-      {groups.status || trainers.status || (
+      {groups.status || trainers.status || rooms.status || (
         <Editor
           token={token}
           saved={saved}
@@ -87,6 +91,8 @@ export function WeeklySettings({
   close: () => void
   changed: () => void
 }) {
+  const rooms = useList<Room>('/rooms', token)
+  const [roomForm, setRoomForm] = useState(false)
   const [weekday,setWeekday]=useState(''),[groupFilter,setGroupFilter]=useState(''),[trainerFilter,setTrainerFilter]=useState('')
   const groupList=useList<Group>('/groups',token), trainerList=useList<Trainer>('/trainers',token)
   const query=new URLSearchParams()
@@ -126,6 +132,15 @@ export function WeeklySettings({
     <Modal title="Постоянное расписание" close={close}>
       {id === null ? (
         <>
+          <details>
+            <summary>Залы студии</summary>
+            {rooms.status || (rooms.items.length
+              ? <ul>{rooms.items.map(room => <li key={room.id}>{room.name}</li>)}</ul>
+              : <p>Пока нет залов.</p>)}
+            {roomForm ? <Editor token={token} path="/rooms" fields={[{name: 'name', label: 'Название зала'}]}
+              saved={() => { rooms.refresh(); setRoomForm(false) }} />
+              : <button onClick={() => setRoomForm(true)}>Добавить зал</button>}
+          </details>
 <div className="filters"><label>День недели<select value={weekday} onChange={e=>setWeekday(e.target.value)}><option value="">Все дни</option>{weekdays.map((v,i)=><option key={v} value={v}>{labels[i]}</option>)}</select></label>
 <label>Группа<select value={groupFilter} onChange={e=>setGroupFilter(e.target.value)}><option value="">Все группы</option>{groupList.items.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
 <label>Преподаватель<select value={trainerFilter} onChange={e=>setTrainerFilter(e.target.value)}><option value="">Все преподаватели</option>{trainerList.items.map(t=><option key={t.id} value={t.id}>{fullName(t)}</option>)}</select></label></div>

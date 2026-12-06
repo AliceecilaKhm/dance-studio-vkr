@@ -246,11 +246,8 @@ export function SubscriptionForm({
       startDate: start,
     }
     if (data.get('endDate')) body.endDate = String(data.get('endDate'))
-    if (admin) {
-      if (!tariff?.trainerId) body.trainerId = Number(data.get('trainerId'))
-      if (data.get('discountAmount'))
-        body.discountAmount = Number(data.get('discountAmount'))
-    }
+    if (admin && !tariff?.trainerId) body.trainerId = Number(data.get('trainerId'))
+    if (data.get('discountAmount')) body.discountAmount = Number(data.get('discountAmount'))
     return body
   }
   if (!extras.length)
@@ -317,22 +314,11 @@ export function SubscriptionForm({
         ) : (
           <small>Срок в днях по тарифу · {tariff.durationDays ?? 1}</small>
         ))}
-      {admin && (
-        <>
-          {tariff?.trainer ? <p>Преподаватель · {fullName(tariff.trainer)}</p> : <TrainerField token={token} />}
-          <label>
-            Скидка, ₽
-            <input
-              name="discountAmount"
-              type="number"
-              min="0"
-              max={tariff?.price}
-              step="0.01"
-              placeholder="0"
-            />
-          </label>
-        </>
-      )}
+      {admin && (tariff?.trainer ? <p>Преподаватель · {fullName(tariff.trainer)}</p> : <TrainerField token={token} />)}
+      <label>
+        Скидка, ₽
+        <input name="discountAmount" type="number" min="0" max={tariff?.price} step="0.01" placeholder="0" />
+      </label>
     </SaveForm>
   )
 }

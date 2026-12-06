@@ -111,20 +111,19 @@
   margin: 0;
   text-align: right;
 }
-.bill-history,
-.plan-list {
-  padding: 0;
-  list-style: none;
-}
-.bill-history li {
-  padding: 0.55rem 0;
-  border-bottom: 1px solid var(--line);
-  overflow-wrap: anywhere;
-}
-.plan-list button {
-  width: 100%;
-  text-align: left;
-  display: grid;
-  gap: 0.35rem;
-  margin: 0.5rem 0;
+.bill-history { padding: 0; list-style: none; }
+.bill-history li { padding: .55rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.plan-tile .group-cover { height: 6rem; }
+.plan-tile .group-cover i { top: -.3rem; }
+.plan-copy { display: flex; flex: 1; flex-direction: column; width: 100%; box-sizing: border-box; padding: 1.1rem; gap: .35rem; overflow-wrap: anywhere; }
+.plan-copy > strong { font-size: 1.2rem; line-height: 1.2; }
+.plan-copy small { color: var(--soft); }
+.plan-total { display: flex; justify-content: space-between; gap: .5rem; margin-top: auto; padding-top: .75rem; border-top: 1px solid var(--line); font-weight: 600; }
+.plan-payment { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap: .75rem; }
+.plan-payment h3, .plan-payment > div { grid-column: 1 / -1; }
+.plan-payment label { display: grid; gap: .25rem; min-width: 0; }
+.plan-payment input, .plan-payment select { width: 100%; box-sizing: border-box; }
+@media (prefers-reduced-motion: reduce) {
+  .plan-tile { transition: none; }
+  .plan-tile:is(:hover,:focus-visible) { transform: none; }
 }

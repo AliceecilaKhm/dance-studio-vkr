@@ -108,7 +108,6 @@ export default function Billing({
             path={'/subscriptions' + (month ? '?month=' + month : '')}
             token={token}
             accountId={user.id}
-            admin={admin}
           />
         </>
       ) : (

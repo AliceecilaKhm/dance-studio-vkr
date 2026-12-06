@@ -40,17 +40,20 @@ function PaymentHistory({ token, id }: { token: string; id: number }) {
 function PlanDetail({
   plan,
   token,
-  admin,
+  accountId,
+  collectPayment,
   close,
   refresh,
 }: {
   plan: Plan
   token: string
-  admin: boolean
+  accountId: number
+  collectPayment: boolean
   close: () => void
   refresh: () => void
 }) {
   const [edit, setEdit] = useState(false)
+  const [historyVersion, setHistoryVersion] = useState(0)
   return (
     <Modal title={'Абонемент №' + plan.id} close={close}>
       <h3>{plan.tariff.name}</h3>
@@ -67,12 +70,8 @@ function PlanDetail({
           ...(plan.remainingLessons === null ? [] : [['Осталось занятий', plan.remainingLessons + ' из ' + plan.tariff.lessonCount]]),
           ['Скидка', currency(plan.discountAmount)],
           ['Итоговая стоимость', currency(plan.finalPrice)],
-          ...(admin
-            ? [
-                ['Внесено', currency(plan.paid ?? 0)],
-                ['Остаток', currency(plan.balance ?? 0)],
-              ]
-            : []),
+          ['Внесено', currency(plan.paid ?? 0)],
+          ['Остаток', currency(plan.balance ?? 0)],
         ].map(([label, value]) => (
           <div key={label}>
             <dt>{label}</dt>
@@ -80,9 +79,11 @@ function PlanDetail({
           </div>
         ))}
       </dl>
-      {admin && (
-        <>
-          <PaymentHistory token={token} id={plan.id} />
+      {collectPayment && !edit && <PaymentRow plan={plan} token={token} accountId={accountId} refresh={() => {
+        setHistoryVersion(version => version + 1)
+        refresh()
+      }} />}
+      <PaymentHistory key={historyVersion} token={token} id={plan.id} />
           {edit ? (
             <Editor
               token={token}
@@ -116,8 +117,6 @@ function PlanDetail({
           ) : (
             <button onClick={() => setEdit(true)}>Изменить абонемент</button>
           )}
-        </>
-      )}
     </Modal>
   )
 }
@@ -125,13 +124,11 @@ function PlanDetail({
 export function PlanList({
   path,
   token,
-  admin,
   accountId,
   group,
 }: {
   path: string
   token: string
-  admin: boolean
   accountId: number
   group?: Group
 }) {
@@ -167,7 +164,7 @@ export function PlanList({
       )}
       {!list.items.length ? (
         <p>За выбранный период абонементов нет.</p>
-      ) : admin ? (
+      ) : group ? (
         <div
           className="bill-scroll"
           tabIndex={0}
@@ -205,26 +202,30 @@ export function PlanList({
           </table>
         </div>
       ) : (
-        <ul className="plan-list">
-          {list.items.map((p) => (
-            <li key={p.id}>
-              <button onClick={() => setSelected(p.id)}>
-                <strong>
-                  {fullName(p.child)} · {p.tariff.name}
-                </strong>
-                <span>
-                  {dateLabel(p.startDate)} – {dateLabel(p.endDate)} ·{' '}
-                  {statuses[p.status]} · {currency(p.finalPrice)}{p.remainingLessons !== null && ' · Осталось занятий: ' + p.remainingLessons + ' из ' + p.tariff.lessonCount}
-                </span>
-              </button>
-            </li>
+        <div className="group-grid plan-grid">
+          {list.items.map(p => (
+            <button type="button" className="group-tile plan-tile" key={p.id}
+              data-cover={{MONTHLY_GROUP: 0, INDIVIDUAL: 1, ONE_TIME: 2}[p.tariff.type]}
+              onClick={() => setSelected(p.id)}>
+              <span className="group-cover" aria-hidden="true"><i/><i/><i/></span>
+              <span className="plan-copy">
+                <small>{kinds[p.tariff.type]} · №{p.id}</small>
+                <strong>{fullName(p.child)}</strong>
+                <span>{p.tariff.name}</span>
+                <small>{dateLabel(p.startDate)} – {dateLabel(p.endDate)} · {statuses[p.status]}</small>
+                {p.remainingLessons !== null && <small>Осталось занятий · {p.remainingLessons} из {p.tariff.lessonCount}</small>}
+                <span className="plan-total">{p.status === 'CANCELLED' ? 'Отменён' : Number(p.balance) > 0
+                  ? 'К оплате · ' + currency(p.balance!) : 'Оплачено полностью'} <b aria-hidden="true">↗</b></span>
+              </span>
+            </button>
           ))}
-        </ul>
+        </div>
       )}
       {plan && (
         <PlanDetail
           plan={plan}
-          admin={admin}
+          accountId={accountId}
+          collectPayment={!group}
           token={token}
           close={() => setSelected(null)}
           refresh={list.refresh}
@@ -316,7 +317,6 @@ export function GroupBilling({
             group={group}
             token={token}
             accountId={accountId}
-            admin
           />
           <LocalArchive
             key={group.id + month}

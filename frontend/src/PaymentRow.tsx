@@ -46,7 +46,7 @@ export default function PaymentRow({
   token: string
   accountId: number
   refresh: () => void
-  open: () => void
+  open?: () => void
 }) {
   const key = 'studio.pendingPayment.' + accountId + '.' + plan.id
   const [pending, setPending] = useState(() => pendingPayment(key))
@@ -99,6 +99,80 @@ export default function PaymentRow({
     }
   }
   const fields = { form: formId, disabled: busy || !!pending }
+  const Cell = open ? 'td' : 'label'
+  const Actions = open ? 'td' : 'div'
+  const formFields = (
+    <Fragment key={entry}>
+          <Cell>
+            {!open && <span>Дата платежа</span>}
+            <input
+              {...fields}
+              aria-label={'Дата оплаты — ' + name}
+              type="date"
+              name="paymentDate"
+              defaultValue={pending?.paymentDate ?? studioDate()}
+              required
+            />
+          </Cell>
+          <Cell>
+            {!open && <span>Сумма, ₽</span>}
+            <input
+              {...fields}
+              aria-label={'Сумма — ' + name}
+              type="number"
+              step="0.01"
+              min="0.01"
+              max={plan.balance}
+              name="amount"
+              defaultValue={pending?.amount}
+              required
+            />
+          </Cell>
+          <Cell>
+            {!open && <span>Способ оплаты</span>}
+            <select
+              {...fields}
+              aria-label={'Способ оплаты — ' + name}
+              name="method"
+              defaultValue={pending?.method ?? ''}
+              required
+            >
+              <option value="">Выбрать</option>
+              <option value="CASH">Наличные</option>
+              <option value="TRANSFER">Перевод</option>
+            </select>
+          </Cell>
+          <Cell>
+            {!open && <span>Примечание</span>}
+            <input
+              {...fields}
+              aria-label={'Примечание — ' + name}
+              name="note"
+              maxLength={1000}
+              defaultValue={pending?.note}
+            />
+          </Cell>
+          <Actions>
+            <form id={formId} onSubmit={submit}>
+              <button disabled={busy}>
+                {busy
+                  ? 'Сохранение…'
+                  : pending
+                    ? 'Повторить платёж'
+                    : open ? 'Сохранить' : 'Сохранить платёж'}
+              </button>
+            </form>
+            {message && <small role="status">{message}</small>}
+          </Actions>
+        </Fragment>
+  )
+  const canPay = Number(plan.balance) > 0 || !!pending
+  const settled = plan.status === 'CANCELLED' ? 'Абонемент отменён' : 'Оплачено полностью'
+  if (!open) {
+    return canPay ? <section className="plan-payment" aria-label="Внести платёж">
+      <h3>Внести платёж</h3>{formFields}
+    </section> : <p role="status">{message || settled}</p>
+  }
   return (
     <tr>
       <th scope="row">
@@ -119,73 +193,8 @@ export default function PaymentRow({
         <small>Внесено · {currency(plan.paid ?? 0)}</small>
         <strong>{currency(plan.balance ?? 0)}</strong>
       </td>
-      {Number(plan.balance) > 0 || pending ? (
-        <Fragment key={entry}>
-          <td>
-            <input
-              {...fields}
-              aria-label={'Дата оплаты — ' + name}
-              type="date"
-              name="paymentDate"
-              defaultValue={pending?.paymentDate ?? studioDate()}
-              required
-            />
-          </td>
-          <td>
-            <input
-              {...fields}
-              aria-label={'Сумма — ' + name}
-              type="number"
-              step="0.01"
-              min="0.01"
-              max={plan.balance}
-              name="amount"
-              defaultValue={pending?.amount}
-              required
-            />
-          </td>
-          <td>
-            <select
-              {...fields}
-              aria-label={'Способ оплаты — ' + name}
-              name="method"
-              defaultValue={pending?.method ?? ''}
-              required
-            >
-              <option value="">Выбрать</option>
-              <option value="CASH">Наличные</option>
-              <option value="TRANSFER">Перевод</option>
-            </select>
-          </td>
-          <td>
-            <input
-              {...fields}
-              aria-label={'Примечание — ' + name}
-              name="note"
-              maxLength={1000}
-              defaultValue={pending?.note}
-            />
-          </td>
-          <td>
-            <form id={formId} onSubmit={submit}>
-              <button disabled={busy}>
-                {busy
-                  ? 'Сохранение…'
-                  : pending
-                    ? 'Повторить платёж'
-                    : 'Сохранить'}
-              </button>
-            </form>
-            {message && <small role="status">{message}</small>}
-          </td>
-        </Fragment>
-      ) : (
-        <td colSpan={5}>
-          {plan.status === 'CANCELLED'
-            ? 'Абонемент отменён'
-            : 'Оплачено полностью'}
-          {message && <small role="status">{message}</small>}
-        </td>
+      {canPay ? formFields : (
+        <td colSpan={5}>{settled}{message && <small role="status">{message}</small>}</td>
       )}
     </tr>
   )

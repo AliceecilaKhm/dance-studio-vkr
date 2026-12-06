@@ -73,24 +73,22 @@ export class BillingController {
     return this.billing.detail(req.user, id);
   }
 
-  @Roles(Role.ADMIN)
   @Patch('subscriptions/:id')
   update(
+    @Req() req: { user: Actor },
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateSubscriptionDto,
   ) {
-    return this.billing.update(id, dto);
+    return this.billing.update(req.user, id, dto);
   }
 
-  @Roles(Role.ADMIN)
   @Post('subscriptions/:id/payments')
-  pay(@Param('id', ParseIntPipe) id: number, @Body() dto: CreatePaymentDto) {
-    return this.billing.pay(id, dto);
+  pay(@Req() req: { user: Actor }, @Param('id', ParseIntPipe) id: number, @Body() dto: CreatePaymentDto) {
+    return this.billing.pay(req.user, id, dto);
   }
 
-  @Roles(Role.ADMIN)
   @Get('subscriptions/:id/payments')
-  payments(@Param('id', ParseIntPipe) id: number) {
-    return this.billing.payments(id);
+  payments(@Req() req: { user: Actor }, @Param('id', ParseIntPipe) id: number) {
+    return this.billing.payments(req.user, id);
   }
 }

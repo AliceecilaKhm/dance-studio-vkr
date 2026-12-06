@@ -134,9 +134,9 @@ async function run() {
       method: 'CASH',
       requestId: randomUUID(),
     };
-    await call(teacher, 'post', base + '/payments')
-      .send(pay)
-      .expect(403);
+    await call(teacher, 'post', base + '/payments').send(pay).expect(404);
+    await call(teacher, 'get', base + '/payments').expect(404);
+    await call(teacher, 'patch', base).send({ discountAmount: 10 }).expect(404);
     await call(teacher, 'get', '/subscriptions/debts').expect(403);
     await call(admin, 'post', base + '/payments')
       .send({ ...pay, amount: -1 })
@@ -229,9 +229,28 @@ async function run() {
       assert(!(await call(secondTeacher,'get','/tariffs').expect(200)).body.some(row=>row.id === t.id));
       await call(secondTeacher,'patch','/tariffs/'+t.id).send({price:1}).expect(404);
       const startDate = '2029-03-19';
-      const planInput={tariffId:t.id,childId:student.id,startDate};
+      const planInput={tariffId:t.id,childId:student.id,startDate,discountAmount:25};
       await call(secondTeacher,'post','/subscriptions').send(planInput).expect(403);
       const plan=(await call(teacher,'post','/subscriptions').send(planInput).expect(201)).body;
+      const own = '/subscriptions/' + plan.id;
+      assert.equal(plan.finalPrice, '775');
+      await call(teacher, 'patch', own).send({ discountAmount: 40, status: 'CLOSED' }).expect(200);
+      await call(teacher, 'patch', own).send({ status: 'ACTIVE' }).expect(200);
+      const receipt = { amount: 100, method: 'TRANSFER', paymentDate: startDate, requestId: randomUUID() };
+      const posted = (await call(teacher, 'post', own + '/payments').send(receipt).expect(201)).body;
+      assert.equal((await call(teacher, 'post', own + '/payments').send(receipt).expect(201)).body.id, posted.id);
+      assert.equal((await call(admin, 'get', own + '/payments').expect(200)).body.length, 1);
+      assert.equal((await call(teacher, 'get', own + '/payments').expect(200)).body[0].id, posted.id);
+      assert.equal((await call(teacher, 'get', own).expect(200)).body.balance, '660');
+      const mine = (await call(teacher, 'get', '/subscriptions').expect(200)).body;
+      assert.equal(mine.find(p => p.id === plan.id).paid, '100');
+      assert(!mine.some(p => p.tariff.type === 'MONTHLY_GROUP'));
+      await call(teacher, 'patch', own).send({ discountAmount: 750 }).expect(409);
+      await call(teacher, 'post', own + '/payments').send({...receipt, amount: 661, requestId: randomUUID()}).expect(409);
+      await call(secondTeacher, 'get', own + '/payments').expect(404);
+      await call(secondTeacher, 'post', own + '/payments').send(receipt).expect(404);
+      await call(secondTeacher, 'patch', own).send({ discountAmount: 0 }).expect(404);
+      assert.equal((await call(admin, 'get', own).expect(200)).body.balance, '660');
       const ids=[plan.id];
       if(type==='ONE_TIME') ids.push((await call(teacher,'post','/subscriptions').send({...planInput,childId:secondChild.id}).expect(201)).body.id);
       const baseLesson = {type,date:startDate,startTime:'11:00',endTime:'12:00',subscriptionIds:ids};

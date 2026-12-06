@@ -65,6 +65,11 @@ function trainerScope(actor: Actor) {
   return { trainerId: actor.trainerId };
 }
 
+function subscriptionScope(actor: Actor): Prisma.SubscriptionWhereInput {
+  if (actor.role === Role.ADMIN) return {};
+  return { ...trainerScope(actor), tariff: { type: { in: ['INDIVIDUAL', 'ONE_TIME'] } } };
+}
+
 function tariffError(error: unknown): never {
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (error.code === 'P2002')
@@ -197,8 +202,6 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
     if (scope.trainerId && dto.trainerId && dto.trainerId !== scope.trainerId)
       throw new ForbiddenException('Можно оформить только своё занятие');
 
-    if (actor.role !== Role.ADMIN && dto.discountAmount)
-      throw new ForbiddenException('Скидку назначает администратор');
     return this.db.$transaction(async (tx) => {
       const tariff = await tx.tariff.findUnique({
         where: { id: dto.tariffId },
@@ -256,7 +259,7 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
 
   async list(actor: Actor, query: SubscriptionQuery, debtsOnly = false) {
     const where: Prisma.SubscriptionWhereInput = {
-      ...trainerScope(actor),
+      ...subscriptionScope(actor),
       childId: query.childId,
       status: query.status,
       startDate: query.month ? monthRange(query.month) : undefined,
@@ -274,7 +277,7 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
           orderBy: [{ startDate: 'desc' }, { id: 'desc' }],
         });
         const rows = records.map(withLessonBalance);
-        if (actor.role !== Role.ADMIN || !rows.length) return rows;
+        if (!rows.length) return rows;
         const sums = await tx.payment.groupBy({
           by: ['subscriptionId'],
           where: { subscriptionId: { in: rows.map((r) => r.id) } },
@@ -305,11 +308,10 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
     return this.db.$transaction(
       async (tx) => {
         const row = await tx.subscription.findFirst({
-          where: { id, ...trainerScope(actor) },
+          where: { id, ...subscriptionScope(actor) },
           include: details,
         });
         if (!row) throw new NotFoundException('Абонемент не найден');
-        if (actor.role !== Role.ADMIN) return withLessonBalance(row);
         const paid = await this.paid(tx, id);
         return {
           ...withLessonBalance(row),
@@ -330,16 +332,16 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
     return sum._sum.amount ?? money(0);
   }
 
-  private async locked(tx: Tx, id: number) {
+  private async locked(tx: Tx, actor: Actor, id: number) {
     await tx.$queryRaw`SELECT id FROM "subscriptions" WHERE id = ${id} FOR UPDATE`;
-    const row = await tx.subscription.findUnique({ where: { id } });
+    const row = await tx.subscription.findFirst({ where: { id, ...subscriptionScope(actor) } });
     if (!row) throw new NotFoundException('Абонемент не найден');
     return row;
   }
 
-  async update(id: number, dto: UpdateSubscriptionDto) {
+  async update(actor: Actor, id: number, dto: UpdateSubscriptionDto) {
     return this.db.$transaction(async (tx) => {
-      const row = await this.locked(tx, id);
+      const row = await this.locked(tx, actor, id);
       const paid = await this.paid(tx, id);
       const price = row.finalPrice.plus(row.discountAmount);
       const discount =
@@ -371,10 +373,10 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
     });
   }
 
-  async payments(subscriptionId: number) {
+  async payments(actor: Actor, subscriptionId: number) {
     if (
-      !(await this.db.subscription.findUnique({
-        where: { id: subscriptionId },
+      !(await this.db.subscription.findFirst({
+        where: { id: subscriptionId, ...subscriptionScope(actor) },
         select: { id: true },
       }))
     )
@@ -385,9 +387,9 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
     });
   }
 
-  async pay(subscriptionId: number, dto: CreatePaymentDto) {
+  async pay(actor: Actor, subscriptionId: number, dto: CreatePaymentDto) {
     return this.db.$transaction(async (tx) => {
-      const row = await this.locked(tx, subscriptionId);
+      const row = await this.locked(tx, actor, subscriptionId);
       const amount = money(dto.amount),
         paymentDate = asDate(dto.paymentDate),
         note = dto.note?.trim() || null;

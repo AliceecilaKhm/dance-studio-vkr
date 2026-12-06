@@ -1,5 +1,6 @@
 export type StudioUser = {
   id: number
+  trainerId: number | null
   login: string
   role: 'ADMIN' | 'TRAINER'
 }

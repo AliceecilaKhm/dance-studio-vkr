@@ -63,12 +63,14 @@ const statuses = [
 ]
 export default function LessonCard({
   entry,
+  viewerTrainerId,
   admin,
   token,
   close,
   changed,
 }: {
   entry: Entry
+  viewerTrainerId: number | null
   admin: boolean
   token: string
   close: () => void
@@ -76,7 +78,7 @@ export default function LessonCard({
 }) {
   const isSaved = entry.key.startsWith('lesson-'),
     lessonId = isSaved ? Number(entry.key.slice(7)) : null
-  const [slotKey, setSlotKey] = useState(isSaved ? '' : entry.key),
+  const [slotKey, setSlotKey] = useState(isSaved ? (entry.scheduleId && entry.originalDate ? entry.scheduleId + '/' + entry.originalDate : '') : entry.key),
     [card, setCard] = useState<Card | null>(null)
   const [rows, setRows] = useState<Row[] | null>(null),
     [error, setError] = useState(''),
@@ -90,8 +92,30 @@ export default function LessonCard({
     trainers = useList<Trainer>('/trainers', token)
   const [slotId, date] = slotKey.split('/')
   const occurrence = '/schedules/' + slotId + '/occurrences/' + date
+  const extra = entry.type === 'INDIVIDUAL' || entry.type === 'ONE_TIME'
   const path = attendancePath(entry.key)
-  const shouldLoadRoster = !admin || attendance
+  const individual = entry.type === 'INDIVIDUAL'
+  const assignedTrainer = card?.trainerId ?? entry.trainerId
+  const canEdit = !denied && (admin || (assignedTrainer != null
+    ? assignedTrainer === viewerTrainerId : !individual && rows !== null))
+  const shouldLoadRoster = !individual && (attendance || (!admin && assignedTrainer == null))
+  const [status, setStatus] = useState(entry.status)
+  const [savingStatus, setSavingStatus] = useState(false)
+  const statusPath = extra ? '/schedules/extra/' + lessonId : slotKey ? occurrence : null
+  async function changeStatus(next: string) {
+    if (!canEdit || !statusPath || savingStatus || next === status) return
+    setSavingStatus(true)
+    setError('')
+    try {
+      const updated = await api<{status: string}>(statusPath, token, {
+        method: 'PATCH', body: JSON.stringify({status: next}),
+      })
+      setStatus(updated.status)
+      changed()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Не удалось сохранить статус')
+    } finally { setSavingStatus(false) }
+  }
   useEffect(() => {
     const abort = new AbortController()
     if (!shouldLoadRoster) return
@@ -109,7 +133,7 @@ export default function LessonCard({
     const abort = new AbortController()
     api<Card>(occurrence, token, { signal: abort.signal })
       .then((c) => {
-        if (!abort.signal.aborted) setCard(c)
+        if (!abort.signal.aborted) { setCard(c); setStatus(c.status) }
       })
       .catch((e) => {
         if (!abort.signal.aborted) setError(e.message)
@@ -181,19 +205,31 @@ export default function LessonCard({
         {entry.date.split('-').reverse().join('.')} · {entry.startTime}–
         {entry.endTime}
       </p>
-      <p>
-        {entry.trainer} ·{' '}
-        {statuses.find((s) => s.value === entry.status)?.label}
-      </p>
-      <nav className="tabs" aria-label="Раздел занятия">
-        <button aria-pressed={!attendance} onClick={()=>setAttendance(false)}>Карточка занятия</button>
-        {!denied && <button aria-pressed={attendance} onClick={()=>{setAttendance(true);setEdit(false);setLookup(false)}}>Посещаемость</button>}
-      </nav>
+      <p>{entry.trainer}</p>
+      <div className="tabs" aria-label="Действия с занятием">
+        <label>Статус занятия
+          <select value={status} disabled={!canEdit || !statusPath || savingStatus || (!extra && !card)}
+            onChange={event => void changeStatus(event.target.value)}>
+            {statuses.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+        </label>
+        {!individual && canEdit && <button aria-pressed={attendance}
+          onClick={()=>{setAttendance(!attendance);setEdit(false);setLookup(false)}}>Посещаемость</button>}
+      </div>
       {denied && <p>Сервер не открыл журнал. Попросите администратора проверить привязку вашего логина к карточке преподавателя и назначение на это занятие с учётом замены.</p>}
       {loadError && <p role="alert">{loadError} <button onClick={()=>setAttempt(a=>a+1)}>Повторить</button></p>}
-      {!attendance && !denied && (admin || rows) && entry.type === 'GROUP' && (
+      {!attendance && canEdit && extra && <>
+        <button onClick={()=>setEdit(!edit)}>{edit ? 'Отменить редактирование' : 'Изменить'}</button>
+        {edit && <Editor path={'/schedules/extra/' + lessonId} token={token} method="PATCH" unchanged={close}
+          saved={()=>{changed();close()}} fields={[
+            {name:'lessonDate',label:'Дата проведения',type:'date',value:entry.date},
+            {name:'startTime',label:'Начало',type:'time',value:entry.startTime},
+            {name:'endTime',label:'Окончание',type:'time',value:entry.endTime},
+          ]}/>}
+      </>}
+      {!attendance && canEdit && entry.type === 'GROUP' && (
         <button disabled={finding || (!isSaved && !card)} onClick={toggleEdit}>
-          {edit ? 'Отменить редактирование' : 'Изменить занятие на дату'}
+          {edit ? 'Отменить редактирование' : 'Изменить'}
         </button>
       )}
       {!attendance && lookup && (
@@ -259,15 +295,9 @@ export default function LessonCard({
                 label: fullName(t),
               })),
             },
-            {
-              name: 'status',
-              label: 'Статус занятия',
-              value: card.status,
-              options: statuses,
-            },
           ]}
         />
-      ) : attendance && !denied && (
+      ) : attendance && !individual && !denied && (
         <>
           <p>Галочка — присутствовал. Черта — ещё не отмечен.</p>
           {rows === null ? (

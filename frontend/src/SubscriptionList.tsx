@@ -1,0 +1,391 @@
+import { useEffect, useState } from 'react'
+import Editor, { Modal } from './Editor'
+import PaymentRow from './PaymentRow'
+import { fullName, useList, type Group } from './studio-data'
+import { localGroupPayments } from './studio-local'
+import {
+  currency,
+  dateLabel,
+  kinds,
+  statuses,
+  studioDate,
+  type Plan,
+  type Payment,
+} from './billing-data'
+
+function PaymentHistory({ token, id }: { token: string; id: number }) {
+  const payments = useList<Payment>('/subscriptions/' + id + '/payments', token)
+  return (
+    <section>
+      <h3>История платежей</h3>
+      {payments.status ? (
+        <p role="status">{payments.status}</p>
+      ) : !payments.items.length ? (
+        <p>Платежей пока нет.</p>
+      ) : (
+        <ol className="bill-history">
+          {payments.items.map((p) => (
+            <li key={p.id}>
+              <strong>{currency(p.amount)}</strong> · {dateLabel(p.paymentDate)}{' '}
+              · {p.method === 'CASH' ? 'Наличные' : 'Перевод'}
+              {p.note && <small>{p.note}</small>}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  )
+}
+
+function PlanDetail({
+  plan,
+  token,
+  admin,
+  close,
+  refresh,
+}: {
+  plan: Plan
+  token: string
+  admin: boolean
+  close: () => void
+  refresh: () => void
+}) {
+  const [edit, setEdit] = useState(false)
+  return (
+    <Modal title={'Абонемент №' + plan.id} close={close}>
+      <h3>{plan.tariff.name}</h3>
+      <dl className="bill-detail">
+        {[
+          ['Ученик', fullName(plan.child)],
+          ['Тип', kinds[plan.tariff.type]],
+          [
+            'Период',
+            dateLabel(plan.startDate) + ' – ' + dateLabel(plan.endDate),
+          ],
+          ['Статус', statuses[plan.status]],
+          ...(plan.trainer ? [['Преподаватель', fullName(plan.trainer)]] : []),
+          ...(plan.remainingLessons === null ? [] : [['Осталось занятий', plan.remainingLessons + ' из ' + plan.tariff.lessonCount]]),
+          ['Скидка', currency(plan.discountAmount)],
+          ['Итоговая стоимость', currency(plan.finalPrice)],
+          ...(admin
+            ? [
+                ['Внесено', currency(plan.paid ?? 0)],
+                ['Остаток', currency(plan.balance ?? 0)],
+              ]
+            : []),
+        ].map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {admin && (
+        <>
+          <PaymentHistory token={token} id={plan.id} />
+          {edit ? (
+            <Editor
+              token={token}
+              method="PATCH"
+              path={'/subscriptions/' + plan.id}
+              fields={[
+                {
+                  name: 'discountAmount',
+                  label: 'Скидка, ₽',
+                  type: 'number',
+                  step: '0.01',
+                  numeric: true,
+                  value: plan.discountAmount,
+                },
+                {
+                  name: 'status',
+                  label: 'Статус',
+                  value: plan.status,
+                  options: Object.entries(statuses).map(([value, label]) => ({
+                    value,
+                    label,
+                  })),
+                },
+              ]}
+              saved={() => {
+                refresh()
+                close()
+              }}
+              unchanged={close}
+            />
+          ) : (
+            <button onClick={() => setEdit(true)}>Изменить абонемент</button>
+          )}
+        </>
+      )}
+    </Modal>
+  )
+}
+
+export function PlanList({
+  path,
+  token,
+  admin,
+  accountId,
+  group,
+}: {
+  path: string
+  token: string
+  admin: boolean
+  accountId: number
+  group?: Group
+}) {
+  const list = useList<Plan>(path, token)
+  const [selected, setSelected] = useState<number | null>(null)
+  const plan = list.items.find((p) => p.id === selected)
+  if (list.status)
+    return (
+      <p role="status">
+        {list.status}{' '}
+        {list.status !== 'Загрузка…' && (
+          <button onClick={list.refresh}>Повторить загрузку</button>
+        )}
+      </p>
+    )
+  const withoutMonthly = group?.children.filter(
+    (s) =>
+      s.status === 'ACTIVE' &&
+      !list.items.some(
+        (p) =>
+          p.childId === s.id &&
+          p.tariff.type === 'MONTHLY_GROUP' &&
+          p.status !== 'CANCELLED',
+      ),
+  )
+  return (
+    <>
+      {withoutMonthly && withoutMonthly.length > 0 && (
+        <p>
+          Без месячного абонемента за выбранный период ·{' '}
+          {withoutMonthly.map(fullName).join(', ')}
+        </p>
+      )}
+      {!list.items.length ? (
+        <p>За выбранный период абонементов нет.</p>
+      ) : admin ? (
+        <div
+          className="bill-scroll"
+          tabIndex={0}
+          role="region"
+          aria-label="Абонементы и оплата"
+        >
+          <table className="bill-table">
+            <thead>
+              <tr>
+                {[
+                  'Ученик и абонемент',
+                  'К оплате',
+                  'Дата платежа',
+                  'Сумма, ₽',
+                  'Способ',
+                  'Примечание',
+                  'Действие',
+                ].map((s) => (
+                  <th key={s}>{s}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {list.items.map((p) => (
+                <PaymentRow
+                  key={p.id}
+                  plan={p}
+                  token={token}
+                  accountId={accountId}
+                  refresh={list.refresh}
+                  open={() => setSelected(p.id)}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <ul className="plan-list">
+          {list.items.map((p) => (
+            <li key={p.id}>
+              <button onClick={() => setSelected(p.id)}>
+                <strong>
+                  {fullName(p.child)} · {p.tariff.name}
+                </strong>
+                <span>
+                  {dateLabel(p.startDate)} – {dateLabel(p.endDate)} ·{' '}
+                  {statuses[p.status]} · {currency(p.finalPrice)}{p.remainingLessons !== null && ' · Осталось занятий: ' + p.remainingLessons + ' из ' + p.tariff.lessonCount}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {plan && (
+        <PlanDetail
+          plan={plan}
+          admin={admin}
+          token={token}
+          close={() => setSelected(null)}
+          refresh={list.refresh}
+        />
+      )}
+    </>
+  )
+}
+
+function LocalArchive({
+  group,
+  accountId,
+  month,
+}: {
+  group: Group
+  accountId: number
+  month: string
+}) {
+  const [items, setItems] = useState<
+    Awaited<ReturnType<typeof localGroupPayments>>
+  >([])
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let active = true
+    localGroupPayments(accountId, group.id, month)
+      .then((rows) => {
+        if (active) setItems(rows)
+      })
+      .catch(() => {
+        if (active) setFailed(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [group.id, accountId, month])
+  if (failed) return <small>Архив этого браузера недоступен.</small>
+  if (!items.length) return null
+  return (
+    <details>
+      <summary>
+        Старые записи об оплате из этого браузера · {items.length}
+      </summary>
+      <p>
+        В баланс входят только платежи, внесённые по абонементу на сервере.
+        Сверьте старые записи с историей перед внесением.
+      </p>
+      <ul>
+        {items.map((row) => {
+          const id = Number(row.rowKey.split('/')[1])
+          const child = group.children.find((s) => s.id === id)
+          return (
+            <li key={row.rowKey}>
+              {child ? fullName(child) : 'Ученик №' + id} ·{' '}
+              {row.value.date && dateLabel(row.value.date)} ·{' '}
+              {currency(row.value.amount)} · {row.value.method} {row.value.note}
+            </li>
+          )
+        })}
+      </ul>
+    </details>
+  )
+}
+
+export function GroupBilling({
+  group,
+  token,
+  accountId,
+}: {
+  group: Group
+  token: string
+  accountId: number
+}) {
+  const [month, setMonth] = useState(() => studioDate().slice(0, 7))
+  return (
+    <section className="billing">
+      <label className="bill-month">
+        Месяц абонемента
+        <input
+          type="month"
+          value={month}
+          onChange={(e) => setMonth(e.target.value)}
+        />
+      </label>
+      {month && (
+        <>
+          <PlanList
+            key={month}
+            path={'/subscriptions?groupId=' + group.id + '&month=' + month}
+            group={group}
+            token={token}
+            accountId={accountId}
+            admin
+          />
+          <LocalArchive
+            key={group.id + month}
+            group={group}
+            accountId={accountId}
+            month={month}
+          />
+        </>
+      )}
+    </section>
+  )
+}
+
+function Debts({ month, token }: { month: string; token: string }) {
+  const list = useList<Plan>(
+    '/subscriptions/debts' + (month ? '?month=' + month : ''),
+    token,
+  )
+  if (list.status)
+    return (
+      <p role="status">
+        {list.status}{' '}
+        {list.status !== 'Загрузка…' && (
+          <button onClick={list.refresh}>Повторить</button>
+        )}
+      </p>
+    )
+  if (!list.items.length) return <p>Долгов за выбранный период нет.</p>
+  const kopecks = list.items.reduce(
+    (sum, p) => sum + Math.round(Number(p.balance) * 100),
+    0,
+  )
+  return (
+    <>
+      <p>
+        Общий остаток · <strong>{currency(kopecks / 100)}</strong>
+      </p>
+      <ul className="bill-history">
+        {list.items.map((p) => (
+          <li key={p.id}>
+            <strong>
+              {fullName(p.child)} · {currency(p.balance ?? 0)}
+            </strong>
+            <small>
+              {p.tariff.name} · №{p.id} · с {dateLabel(p.startDate)}
+            </small>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+export function DebtList({ token }: { token: string }) {
+  const [month, setMonth] = useState('')
+  return (
+    <>
+      <div className="bill-tools">
+        <label>
+          Месяц начала абонемента
+          <input
+            type="month"
+            value={month}
+            onChange={(e) => setMonth(e.target.value)}
+          />
+        </label>
+        {month && <button onClick={() => setMonth('')}>Все месяцы</button>}
+      </div>
+      <Debts key={month} month={month} token={token} />
+    </>
+  )
+}

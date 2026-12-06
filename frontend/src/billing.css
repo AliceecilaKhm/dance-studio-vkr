@@ -1,0 +1,130 @@
+.extra-roster { border: 1px solid var(--line); border-radius: .75rem; padding: .8rem; max-height: 16rem; overflow-y: auto; }
+.extra-roster label { display: flex; align-items: center; gap: .75rem; padding: .4rem; }
+.extra-roster input { width: auto; }
+.extra-roster small { display: block; color: var(--soft); }
+.billing {
+  min-width: 0;
+}
+.bill-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+.bill-tools label,
+.bill-month {
+  display: grid;
+  gap: 0.3rem;
+  width: fit-content;
+}
+.bill-month {
+  margin: 1rem 0;
+}
+.tariff-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+}
+.tariff-card {
+  display: grid;
+  align-content: start;
+  gap: 0.45rem;
+  padding: 1.25rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+}
+.tariff-card h3 {
+  margin: 0.15rem 0;
+}
+.tariff-card strong {
+  font-size: 1.35rem;
+}
+.tariff-card button {
+  justify-self: start;
+  margin-top: 0.5rem;
+}
+.bill-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.bill-table {
+  border-collapse: collapse;
+  width: 100%;
+  background: var(--panel);
+}
+.bill-table th,
+.bill-table td {
+  padding: 0.65rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+}
+.bill-table thead th {
+  font-size: 0.85rem;
+  color: var(--soft);
+}
+.bill-table tbody th {
+  min-width: 9rem;
+}
+.bill-table small,
+.bill-history small {
+  display: block;
+  font-weight: normal;
+  color: var(--soft);
+}
+.bill-table input,
+.bill-table select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 6rem;
+}
+.bill-table input[type='date'] {
+  min-width: 9rem;
+}
+.bill-table input[name='note'] {
+  min-width: 8rem;
+}
+.bill-table .bill-link {
+  background: transparent;
+  padding: 0;
+  border: 0;
+  color: var(--accent);
+  text-align: left;
+  font-weight: 700;
+}
+.bill-link:hover {
+  text-decoration: underline;
+}
+.bill-detail {
+  margin: 1rem 0;
+}
+.bill-detail div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--line);
+  padding: 0.4rem 0;
+}
+.bill-detail dd {
+  margin: 0;
+  text-align: right;
+}
+.bill-history,
+.plan-list {
+  padding: 0;
+  list-style: none;
+}
+.bill-history li {
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.plan-list button {
+  width: 100%;
+  text-align: left;
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.5rem 0;
+}

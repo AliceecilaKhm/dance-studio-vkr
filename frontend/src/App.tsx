@@ -2,7 +2,7 @@ import {Accounts} from './DirectoryForms'
 import Ferme from './Ferme'
 import StudioHeader from './StudioHeader'
 import Groups, { Students, Trainers } from './Groups'
-import type { Payments } from './PaymentRow'
+import Billing from './Billing'
 import Reminders from './Reminders'
 import Calendar from './Calendar'
 import Registration from './Registration'
@@ -12,7 +12,7 @@ import { loadProfile, signIn } from './auth'
 import type { StudioUser } from './auth'
 import './App.css'
 
-const sections = ['Расписание','Группы','Ученики','Преподаватели','Напоминания'] as const
+const sections = ['Расписание','Группы','Ученики','Преподаватели','Тарифы и абонементы','Напоминания'] as const
 const tokenKey = 'dance-studio.token'
 
 function errorMessage(error: unknown) {
@@ -22,7 +22,6 @@ function errorMessage(error: unknown) {
 
 export default function App() {
   const [section,setSection] = useState<typeof sections[number]>('Расписание')
-  const [payments,setPayments] = useState<Payments>({})
   const [staffView,setStaffView] = useState<'list'|'accounts'|'register'>('list')
   const [expanded,setExpanded] = useState(false)
   const [light,setLight] = useState(() => localStorage.getItem('studio.theme') === 'light')
@@ -72,7 +71,6 @@ export default function App() {
 
   function signOut() {
     sessionStorage.removeItem(tokenKey)
-    setPayments({})
     setStaffView('list')
     setExpanded(false)
     setSection('Расписание')
@@ -91,24 +89,25 @@ export default function App() {
         onKeyDown={e=>{if(e.key==='Escape')setExpanded(false)}}>
         <button className="studio-mark" aria-label="Меню студии" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}><i>✷</i><span>Звезда</span></button>
         <nav aria-label="Меню студии">{sections.filter(name => name !== 'Напоминания' || user.role === 'ADMIN').map((name,i)=>
-          <button key={name} title={name} aria-current={name===section?'page':undefined} onClick={()=>{setSection(name);setStaffView('list');setExpanded(false)}}><i aria-hidden="true">{['▦','◉','◇','◎','☑'][i]}</i><span>{name}</span></button>)}</nav>
+          <button key={name} title={name} aria-current={name===section?'page':undefined} onClick={()=>{setSection(name);setStaffView('list');setExpanded(false)}}><i aria-hidden="true">{['▦','◉','◇','◎','₽','☑'][i]}</i><span>{name}</span></button>)}</nav>
         <footer><small>{user.login} · {user.role==='ADMIN'?'Администратор':'Преподаватель'}</small>{themeSwitch}
           <button title="Выйти" onClick={signOut}><i aria-hidden="true">↪</i><span>Выйти</span></button></footer></aside>
       <section className="content" key={section}>
-        {(section === 'Группы' || section === 'Ученики' || section === 'Преподаватели' || section === 'Напоминания') &&
+        {(section === 'Тарифы и абонементы' || section === 'Группы' || section === 'Ученики' || section === 'Преподаватели' || section === 'Напоминания') &&
           <StudioHeader title={section} label={section === 'Группы' ? 'Состав и занятия' : 'Танцевальная студия'} />}
-        {section==='Расписание' && <Calendar token={token} admin={user.role==='ADMIN'}/>}
-        {section==='Группы' && <Groups accountId={user.id} admin={user.role==='ADMIN'} token={token} payments={payments} change={(key,value)=>setPayments(old=>({...old,[key]:value}))}/>}
+        {section==='Расписание' && <Calendar viewerTrainerId={user.trainerId} token={token} admin={user.role==='ADMIN'}/>}
+        {section==='Группы' && <Groups accountId={user.id} admin={user.role==='ADMIN'} token={token}/>}
         {section==='Ученики' && <Students admin={user.role==='ADMIN'} token={token}/>}
-        {section==='Напоминания' && user.role === 'ADMIN' && <Reminders accountId={user.id} />}
+        {section==='Тарифы и абонементы' && <Billing token={token} user={user} />}
+        {section==='Напоминания' && user.role === 'ADMIN' && <Reminders token={token} accountId={user.id} />}
         {section==='Преподаватели' && <>
           {user.role==='ADMIN' && <nav className="tabs" aria-label="Управление преподавателями">
             <button aria-pressed={staffView==='list'} onClick={()=>setStaffView('list')}>Карточки</button>
             <button aria-pressed={staffView==='accounts'} onClick={()=>setStaffView('accounts')}>Учётные записи</button>
-            <button aria-pressed={staffView==='register'} onClick={()=>setStaffView('register')}>Создать логин</button>
+            <button aria-pressed={staffView==='register'} onClick={()=>setStaffView('register')}>Добавить преподавателя</button>
           </nav>}
           {staffView==='list' ? <Trainers admin={user.role==='ADMIN'} token={token}/> : user.role==='ADMIN' &&
-            (staffView==='register' ? <Registration token={token} back={()=>setStaffView('accounts')}/> : <Accounts token={token}/>)}
+            (staffView==='register' ? <Registration accountId={user.id} token={token} back={()=>setStaffView('list')}/> : <Accounts token={token}/>)}
         </>}
       </section></main>
   }

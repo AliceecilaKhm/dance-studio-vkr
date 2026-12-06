@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api } from './studio-api'
 
 export type Entry = {
+  scheduleId?: number | null; originalDate?: string | null; trainerId?: number
   key: string; date: string; title: string; trainer: string
   startTime: string; endTime: string; type: string; status: string
 }
@@ -58,7 +59,7 @@ function arrange(entries: Entry[]) {
   return result
 }
 
-export default function Calendar({token,admin}: {token: string; admin:boolean}) {
+export default function Calendar({token,admin,viewerTrainerId}: {token: string; admin:boolean; viewerTrainerId:number|null}) {
   const [today, setToday] = useState(() => new Date())
   useEffect(() => {
     const midnight = addDays(today, 1)
@@ -85,11 +86,16 @@ export default function Calendar({token,admin}: {token: string; admin:boolean}) 
   useEffect(()=>{
     if (!mine || !data || data.week !== week || data.error) return
     const abort = new AbortController()
-    ownedLessons(data.entries.map(e=>e.key), token, abort.signal)
-      .then(keys=>{if(!abort.signal.aborted)setAccess({source:data,keys})})
+    ownedLessons(data.entries.filter(e=>e.trainerId == null && e.type !== 'INDIVIDUAL').map(e=>e.key), token, abort.signal)
+      .then(keys=>{
+        for (const entry of data.entries) {
+          if (viewerTrainerId != null && entry.trainerId === viewerTrainerId) keys.add(entry.key)
+        }
+        if (!abort.signal.aborted) setAccess({source:data,keys})
+      })
       .catch(e=>{if(!abort.signal.aborted){setAccess({source:data,error:e.message});abort.abort()}})
     return ()=>abort.abort()
-  },[mine,data,week,token])
+  },[mine,data,week,token,viewerTrainerId])
   const matching = mine && access?.source === data ? access?.keys : undefined
   const current = data?.week === week ? data : undefined
   const allEntries = current?.entries ?? []
@@ -192,6 +198,6 @@ export default function Calendar({token,admin}: {token: string; admin:boolean}) 
       {hours.length > 0 && legend.length>0 && <div className="trainer-key" aria-label="Преподаватели коротких занятий">{legend.map((name,i)=><span key={name}><b>{i+1}</b> {name}</span>)}</div>}
       </>}
     {draft && <LessonDraft saved={()=>{setDraft(null);retry(v=>v+1)}} {...draft} token={token} admin={admin} close={()=>setDraft(null)}/>}
-    {detail && <LessonCard entry={detail} token={token} admin={admin} close={()=>setDetail(null)} changed={()=>retry(v=>v+1)}/>}
+    {detail && <LessonCard viewerTrainerId={viewerTrainerId} entry={detail} token={token} admin={admin} close={()=>setDetail(null)} changed={()=>retry(v=>v+1)}/>}
   </section>
 }

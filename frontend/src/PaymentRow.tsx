@@ -1,67 +1,192 @@
-import { useEffect, useId, useState, type FormEvent } from 'react'
-import { readPayment, savePayment, type PaymentDraft } from './studio-local'
+import { Fragment, useId, useState, type FormEvent } from 'react'
+import { api, ApiError } from './studio-api'
+import { fullName } from './studio-data'
+import {
+  currency,
+  dateLabel,
+  errorText,
+  statuses,
+  studioDate,
+  type Plan,
+} from './billing-data'
 
-export type { PaymentDraft } from './studio-local'
-export type Payments = Record<string, PaymentDraft>
-const blank: PaymentDraft = { date: '', amount: '', method: '', note: '' }
-
-type Props = {
-  accountId: number
-  rowKey: string
-  name: string
-  draft?: PaymentDraft
-  change: (value: PaymentDraft) => void
+type Transfer = {
+  amount: number
+  paymentDate: string
+  method: 'CASH' | 'TRANSFER'
+  note: string
+  requestId: string
+}
+function pendingPayment(key: string): Transfer | null {
+  const value = sessionStorage.getItem(key)
+  return value ? JSON.parse(value) : null
+}
+function requestId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 15) | 64
+  bytes[8] = (bytes[8] & 63) | 128
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join('-')
 }
 
-export default function PaymentRow({ accountId, rowKey, name, draft, change }: Props) {
-  const formId = useId()
-  const [stored, setStored] = useState<PaymentDraft>()
-  const [ready, setReady] = useState(false)
+export default function PaymentRow({
+  plan,
+  token,
+  accountId,
+  refresh,
+  open,
+}: {
+  plan: Plan
+  token: string
+  accountId: number
+  refresh: () => void
+  open: () => void
+}) {
+  const key = 'studio.pendingPayment.' + accountId + '.' + plan.id
+  const [pending, setPending] = useState(() => pendingPayment(key))
+  const [entry, setEntry] = useState(0)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [retry, setRetry] = useState(0)
-  useEffect(() => {
-    let active = true
-    readPayment(accountId, rowKey).then(value => {
-      if (active) { setStored(value); setReady(true); setError('') }
-    }).catch(() => { if (active) setError('Не удалось прочитать оплату в этом браузере.') })
-    return () => { active = false }
-  }, [accountId, rowKey, retry])
-
-  const value = draft ?? stored ?? blank
-  const saved = stored && stored.amount === value.amount && stored.date === value.date &&
-    stored.method === value.method && stored.note === value.note
-  const fields = { form: formId, disabled: !ready || busy }
-  function update(field: keyof PaymentDraft, text: string) {
-    setError('')
-    change({ ...value, [field]: text })
-  }
-  async function submit(event: FormEvent) {
+  const [message, setMessage] = useState('')
+  const formId = useId()
+  const name = fullName(plan.child)
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!ready || busy || saved) return
+    if (busy) return
+    const form = event.currentTarget
+    const data = new FormData(form)
+    const transfer = pending ?? {
+      amount: Number(data.get('amount')),
+      paymentDate: String(data.get('paymentDate')),
+      method: data.get('method') as Transfer['method'],
+      note: String(data.get('note')).trim(),
+      requestId: requestId(),
+    }
     setBusy(true)
-    setError('')
+    setMessage('')
     try {
-      await savePayment(accountId, rowKey, value)
-      setStored(value)
-    } catch { setError('Не удалось сохранить. Проверьте свободное место и повторите.') }
-    finally { setBusy(false) }
+      sessionStorage.setItem(key, JSON.stringify(transfer))
+      setPending(transfer)
+      await api('/subscriptions/' + plan.id + '/payments', token, {
+        method: 'POST',
+        body: JSON.stringify(transfer),
+      })
+      sessionStorage.removeItem(key)
+      setPending(null)
+      setEntry((n) => n + 1)
+      setMessage('Платёж сохранён.')
+      refresh()
+    } catch (reason) {
+      if (
+        reason instanceof ApiError &&
+        reason.status < 500 &&
+        reason.status !== 408
+      ) {
+        sessionStorage.removeItem(key)
+        setPending(null)
+        refresh()
+        setMessage(errorText(reason))
+      } else {
+        setMessage('Подтверждение не получено. Повторите этот же платёж.')
+      }
+    } finally {
+      setBusy(false)
+    }
   }
-  if (!ready) return <tr><th scope="row">{name}</th><td colSpan={5}>
-    {error ? <span role="alert">{error} <button onClick={() => {setError(''); setRetry(n => n + 1)}}>Повторить</button></span> : 'Загрузка оплаты…'}
-  </td></tr>
-  return <tr>
-    <th scope="row">{name}</th>
-    <td><input {...fields} aria-label={`Дата оплаты — ${name}`} required type="date" value={value.date} onChange={e => update('date', e.target.value)} /></td>
-    <td><input {...fields} aria-label={`Сумма — ${name}`} required type="number" step="0.01" min="0.01" value={value.amount} onChange={e => update('amount', e.target.value)} /></td>
-    <td><select {...fields} aria-label={`Способ оплаты — ${name}`} required value={value.method} onChange={e => update('method', e.target.value)}>
-      <option value="">Выбрать</option><option>Наличные</option><option>Перевод</option>
-    </select></td>
-    <td><input {...fields} aria-label={`Примечание — ${name}`} value={value.note} onChange={e => update('note', e.target.value)} /></td>
-    <td><form id={formId} onSubmit={submit}>
-      <button disabled={!ready || busy || !!saved}>{busy ? 'Сохраняем…' : saved ? 'Сохранено' : 'Сохранить'}</button>
-    </form>
-    {error && <small role="alert">{error}</small>}
-    </td>
-  </tr>
+  const fields = { form: formId, disabled: busy || !!pending }
+  return (
+    <tr>
+      <th scope="row">
+        <button className="bill-link" onClick={open}>
+          {name}
+        </button>
+        <small>
+          {plan.tariff.name} · №{plan.id}
+        </small>
+        <small>
+          {dateLabel(plan.startDate)} – {dateLabel(plan.endDate)}
+        </small>
+        <small>{statuses[plan.status]}</small>
+        {plan.remainingLessons !== null && <small>Осталось занятий: {plan.remainingLessons} из {plan.tariff.lessonCount}</small>}
+      </th>
+      <td>
+        <small>Стоимость · {currency(plan.finalPrice)}</small>
+        <small>Внесено · {currency(plan.paid ?? 0)}</small>
+        <strong>{currency(plan.balance ?? 0)}</strong>
+      </td>
+      {Number(plan.balance) > 0 || pending ? (
+        <Fragment key={entry}>
+          <td>
+            <input
+              {...fields}
+              aria-label={'Дата оплаты — ' + name}
+              type="date"
+              name="paymentDate"
+              defaultValue={pending?.paymentDate ?? studioDate()}
+              required
+            />
+          </td>
+          <td>
+            <input
+              {...fields}
+              aria-label={'Сумма — ' + name}
+              type="number"
+              step="0.01"
+              min="0.01"
+              max={plan.balance}
+              name="amount"
+              defaultValue={pending?.amount}
+              required
+            />
+          </td>
+          <td>
+            <select
+              {...fields}
+              aria-label={'Способ оплаты — ' + name}
+              name="method"
+              defaultValue={pending?.method ?? ''}
+              required
+            >
+              <option value="">Выбрать</option>
+              <option value="CASH">Наличные</option>
+              <option value="TRANSFER">Перевод</option>
+            </select>
+          </td>
+          <td>
+            <input
+              {...fields}
+              aria-label={'Примечание — ' + name}
+              name="note"
+              maxLength={1000}
+              defaultValue={pending?.note}
+            />
+          </td>
+          <td>
+            <form id={formId} onSubmit={submit}>
+              <button disabled={busy}>
+                {busy
+                  ? 'Сохранение…'
+                  : pending
+                    ? 'Повторить платёж'
+                    : 'Сохранить'}
+              </button>
+            </form>
+            {message && <small role="status">{message}</small>}
+          </td>
+        </Fragment>
+      ) : (
+        <td colSpan={5}>
+          {plan.status === 'CANCELLED'
+            ? 'Абонемент отменён'
+            : 'Оплачено полностью'}
+          {message && <small role="status">{message}</small>}
+        </td>
+      )}
+    </tr>
+  )
 }

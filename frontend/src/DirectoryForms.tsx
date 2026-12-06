@@ -119,30 +119,30 @@ export function TrainerForm({
   close,
   saved,
   trainer,
-}: { trainer?: Trainer } & Props) {
+}: { trainer: Trainer } & Props) {
   return (
     <Modal
-      title={trainer ? 'Редактировать преподавателя' : 'Новый преподаватель'}
+      title="Редактировать преподавателя"
       close={close}
     >
       <Editor
         token={token}
         saved={saved}
         unchanged={close}
-        method={trainer ? 'PATCH' : 'POST'}
-        path={trainer ? '/trainers/' + trainer.id : '/trainers'}
+        method="PATCH"
+        path={'/trainers/' + trainer.id}
         fields={[
           ...names(trainer),
           {
             name: 'phone',
             label: 'Телефон',
             type: 'tel',
-            value: trainer?.phone,
+            value: trainer.phone,
           },
           {
             name: 'specialization',
             label: 'Специализация',
-            value: trainer?.specialization,
+            value: trainer.specialization,
           },
         ]}
       />
@@ -227,6 +227,7 @@ export function TrainerCard({
   )
 }
 type Account = {
+  trainerId: number | null
   id: number
   login: string
   role: string
@@ -234,7 +235,8 @@ type Account = {
   createdAt: string
 }
 export function Accounts({ token }: { token: string }) {
-  const { items, status } = useList<Account>('/users', token),
+  const trainers = useList<Trainer>('/trainers', token)
+  const { items, status, refresh } = useList<Account>('/users', token),
     [selected, select] = useState<Account | null>(null)
   return (
     <>
@@ -257,6 +259,22 @@ export function Accounts({ token }: { token: string }) {
             Дата регистрации:{' '}
             {new Date(selected.createdAt).toLocaleDateString('ru-RU')}
           </p>
+          {selected.role === 'TRAINER' && (trainers.status || <Editor
+            token={token}
+            method="PATCH"
+            path={`/users/${selected.id}`}
+            fields={[{
+              name: 'trainerId',
+              label: 'Карточка преподавателя',
+              numeric: true,
+              value: selected.trainerId,
+              options: trainers.items
+                .filter(t => !items.some(a => a.id !== selected.id && a.trainerId === t.id))
+                .map(t => ({ value: t.id, label: fullName(t) })),
+            }]}
+            unchanged={() => select(null)}
+            saved={() => { select(null); refresh() }}
+          />)}
         </Modal>
       )}
     </>

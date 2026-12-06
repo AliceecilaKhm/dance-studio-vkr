@@ -9,11 +9,7 @@ import { useState } from 'react'
 import { childStatus, fullName, useList } from './studio-data'
 import type { Group, Student, Trainer } from './studio-data'
 
-import PaymentRow, { type Payments, type PaymentDraft } from './PaymentRow'
-type PaymentProps = {
-  payments: Payments
-  change: (key: string, value: PaymentDraft) => void
-}
+import { GroupBilling } from './SubscriptionList'
 function StudentCard({
   student,
   group,
@@ -173,17 +169,12 @@ export function Students({ token, admin }: { token: string; admin: boolean }) {
 }
 export function Trainers({ token, admin }: { token: string; admin: boolean }) {
   const trainers = useList<TrainerRecord>('/trainers', token)
-  const [editing, setEditing] = useState<Trainer | 'new' | null>(null),
+  const [editing, setEditing] = useState<Trainer | null>(null),
     [id, select] = useState<number | null>(null)
   const selected = trainers.items.find((t) => t.id === id)
   return (
     <>
 
-      {admin && (
-  <button onClick={() => setEditing('new')}>
-    Добавить преподавателя
-  </button>
-)}
       {trainers.status || (
         <ul className="rows people-list">
           {trainers.items.map((t) => (
@@ -214,7 +205,7 @@ export function Trainers({ token, admin }: { token: string; admin: boolean }) {
       {editing && (
         <TrainerForm
           token={token}
-          trainer={editing === 'new' ? undefined : editing}
+          trainer={editing}
           close={() => setEditing(null)}
           saved={() => {
             setEditing(null)
@@ -228,22 +219,14 @@ export function Trainers({ token, admin }: { token: string; admin: boolean }) {
 export default function Groups({
   accountId,
   token,
-  payments,
   admin,
-  change,
-}: { accountId: number; token: string; admin: boolean } & PaymentProps) {
+}: { accountId: number; token: string; admin: boolean }) {
   const { items, status, refresh } = useList<Group>('/groups', token)
   const [query, setQuery] = useState('')
   const visible = items.filter(g => g.name.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')))
   const [editGroup, setEditGroup] = useState(false)
   const [id, select] = useState<number | null>(null)
   const [tab, setTab] = useState('Состав группы')
-  const [month, setMonth] = useState(() => {
-    const today = new Date()
-    return (
-      today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0')
-    )
-  })
   const group = items.find((g) => g.id === id)
   if (!group)
     return (
@@ -315,7 +298,7 @@ export default function Groups({
         />
       )}
       <nav className="tabs" aria-label="Раздел группы">
-        {['Состав группы', 'Оплата'].map((t) => (
+        {(admin ? ['Состав группы', 'Оплата'] : ['Состав группы']).map((t) => (
           <button key={t} aria-pressed={t === tab} onClick={() => setTab(t)}>
             {t}
           </button>
@@ -328,34 +311,7 @@ export default function Groups({
           <p>В группе пока нет учеников.</p>
         )
       ) : (
-        <section>
-          <label className="month">
-            Месяц оплаты
-            <input
-              type="month"
-              value={month}
-              onChange={(e) => setMonth(e.target.value)}
-            />
-          </label>
-          <p>
-            Сохранённые оплаты доступны при следующем входе под этим логином в этом браузере.
-          </p>
-          {!group.children.length && <p>В группе пока нет учеников.</p>}
-          {month && group.children.length > 0 && (
-            <div className="payment-scroll" role="region" aria-label="Оплата учеников" tabIndex={0}>
-              <table className="payment-table">
-                <thead><tr>{['ФИО ученика', 'Дата оплаты', 'Сумма, ₽', 'Способ', 'Примечание', 'Сохранение'].map(label =>
-                  <th scope="col" key={label}>{label}</th>
-                )}</tr></thead>
-                <tbody>{group.children.map(s => {
-                  const key = [group.id, s.id, month].join('/')
-                  return <PaymentRow key={key} accountId={accountId} rowKey={key}
-                    name={fullName(s)} draft={payments[key]} change={value => change(key, value)} />
-                })}</tbody>
-              </table>
-            </div>
-          )}
-        </section>
+        <GroupBilling key={group.id} group={group} token={token} accountId={accountId} />
       )}
     </>
   )

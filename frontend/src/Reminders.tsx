@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { listReminders, saveReminder, type Reminder } from './studio-local'
 
-export default function Reminders({ accountId }: { accountId: number }) {
+import { DebtList } from './SubscriptionList'
+
+export default function Reminders({ accountId, token }: { accountId: number; token: string }) {
   const [tasks, setTasks] = useState<Reminder[]>([])
   const [title, setTitle] = useState('')
   const [due, setDue] = useState('')
@@ -64,7 +66,7 @@ export default function Reminders({ accountId }: { accountId: number }) {
       {completed.length > 0 && <details className="completed-tasks"><summary>Выполненные · {completed.length}</summary>{taskList(completed)}</details>}
     </section>
     <section className="reminder-debts"><h2>Неоплаченные занятия</h2>
-      <p>Здесь появится список учеников с задолженностью после подключения начислений по абонементам и платежей.</p>
+      <DebtList token={token} />
     </section>
   </div>
 }

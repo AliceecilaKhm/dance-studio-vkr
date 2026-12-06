@@ -34,13 +34,11 @@ async function transact<T>(name: string, mode: IDBTransactionMode, operation: (s
   })
 }
 
-export async function readPayment(accountId: number, rowKey: string): Promise<PaymentDraft | undefined> {
-  const row: SavedPayment | undefined = await transact('payments', 'readonly', store => store.get([accountId, rowKey]))
-  return row?.value
-}
-
-export function savePayment(accountId: number, rowKey: string, value: PaymentDraft) {
-  return transact('payments', 'readwrite', store => store.put({accountId, rowKey, value}))
+export async function localGroupPayments(accountId: number, groupId: number, month: string) {
+  const prefix = groupId + '/'
+  const range = IDBKeyRange.bound([accountId, prefix], [accountId, prefix + '\uffff'])
+  const rows: SavedPayment[] = await transact('payments', 'readonly', store => store.getAll(range))
+  return rows.filter(row => row.rowKey.split('/')[2] === month)
 }
 
 export function listReminders(accountId: number): Promise<Reminder[]> {

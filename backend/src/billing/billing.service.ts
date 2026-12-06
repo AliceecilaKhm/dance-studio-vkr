@@ -136,6 +136,8 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
       month = date.slice(0, 7);
     return this.db.$transaction(async (tx) => {
       const created = await this.issueMonth(tx, month);
+      await tx.$executeRaw`UPDATE lessons SET status='COMPLETED' WHERE type='GROUP' AND status='PLANNED'
+        AND ("lessonDate" + "endTime") <= CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow'`;
       await tx.subscription.updateMany({
         where: { status: 'ACTIVE', endDate: { lt: asDate(date) } },
         data: { status: 'CLOSED' },
@@ -156,6 +158,8 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
     const owner = trainerScope(actor);
     if (actor.role !== Role.ADMIN && dto.type === 'MONTHLY_GROUP')
       throw new ForbiddenException('Месячный тариф группы создаёт администратор');
+    if (dto.type === TariffType.MONTHLY_GROUP && dto.lessonCount !== undefined)
+      throw new BadRequestException('У месячного тарифа фиксированная стоимость без лимита занятий');
     if (dto.type === TariffType.MONTHLY_GROUP && !dto.groupId)
       throw new BadRequestException('Укажите группу для месячного тарифа');
     if (dto.type === TariffType.MONTHLY_GROUP && dto.durationDays !== undefined)
@@ -206,7 +210,7 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
         throw new ForbiddenException('Личный тариф принадлежит другому преподавателю');
       if (!tariff.isActive || tariff.type === 'MONTHLY_GROUP')
         throw new BadRequestException(
-          'Выберите действующий разовый или индивидуальный тариф',
+          'Выберите действующий совмещённый или индивидуальный тариф',
         );
       const child = await tx.child.findUnique({ where: { id: dto.childId } });
       if (!child) throw new NotFoundException('Ученик не найден');

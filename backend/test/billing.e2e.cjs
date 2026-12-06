@@ -96,9 +96,9 @@ async function run() {
       type: 'MONTHLY_GROUP',
       price: 1200.5,
       groupId: group.id,
-      lessonCount: 8,
     };
     await call(teacher, 'post', '/tariffs').send(tariff).expect(403);
+    await call(admin,'post','/tariffs').send({...tariff,lessonCount:8}).expect(400);
     const monthly = (
       await call(admin, 'post', '/tariffs').send(tariff).expect(201)
     ).body;
@@ -218,6 +218,11 @@ async function run() {
     const secondTrainer = await db.trainer.create({data:{firstName:'Другой', lastName:'Тренер', specialization:'Jazz',phone:'demo'}});
     const secondTeacher = await db.user.create({data:{login:'test-teacher-2',trainerId:secondTrainer.id,passwordHash:'disabled'}});
     const secondChild = await db.child.create({data:{firstName:'Вера',lastName:'Тестовая',groupId:group.id}});
+    await call(teacher, 'post', '/rooms').send({name: 'Малый'}).expect(403);
+    const small = (await call(admin, 'post', '/rooms').send({name: 'Малый'}).expect(201)).body;
+    const large = (await call(admin, 'post', '/rooms').send({name: 'Большой'}).expect(201)).body;
+    await call(admin, 'post', '/rooms').send({name: ' Малый '}).expect(409);
+    assert.equal((await call(teacher, 'get', '/rooms').expect(200)).body.length, 2);
     for (const type of ['INDIVIDUAL', 'ONE_TIME']) {
       const t = (await call(teacher,'post','/tariffs').send({type,name:'Личный '+type,price:800,lessonCount:2,durationDays:14}).expect(201)).body;
       assert.equal(t.trainerId,trainer.id);
@@ -229,12 +234,15 @@ async function run() {
       const plan=(await call(teacher,'post','/subscriptions').send(planInput).expect(201)).body;
       const ids=[plan.id];
       if(type==='ONE_TIME') ids.push((await call(teacher,'post','/subscriptions').send({...planInput,childId:secondChild.id}).expect(201)).body.id);
-      const input={type,date:startDate,startTime:'11:00',endTime:'12:00',subscriptionIds:ids};
+      const baseLesson = {type,date:startDate,startTime:'11:00',endTime:'12:00',subscriptionIds:ids};
+      await call(teacher,'post','/schedules/extra').send(baseLesson).expect(400);
+      const input = {...baseLesson, roomId: small.id};
       await call(secondTeacher,'post','/schedules/extra').send(input).expect(403);
       await call(teacher,'post','/schedules/extra').send({...input, trainerId:secondTrainer.id}).expect(400);
       const l=(await call(teacher,'post','/schedules/extra').send(input).expect(201)).body;
       assert.equal(l.trainerId,trainer.id);
       const ls='/schedules/extra/'+l.id;
+      await call(teacher,'patch',ls).send({roomId:null}).expect(400);
       const balance=async id=>(await call(teacher,'get','/subscriptions/'+id).expect(200)).body;
       assert.equal((await balance(plan.id)).remainingLessons,2);
       assert.equal((await balance(plan.id)).availableToBook,1);
@@ -254,6 +262,87 @@ async function run() {
       for(const id of ids) assert.equal((await balance(id)).remainingLessons,2);
       await call(teacher,'patch',ls).send({status:'CANCELLED'}).expect(200);
     }
+    await db.groupTrainer.create({data:{groupId:group.id,trainerId:trainer.id}});
+    const baseSlot = {groupId:group.id,trainerId:trainer.id,weekday:'MONDAY',
+      startTime:'08:15',endTime:'09:15',startsOn:'2025-03-10'};
+    await call(admin,'post','/schedules').send(baseSlot).expect(400);
+    const slot = (await call(admin,'post','/schedules').send({...baseSlot,roomId:small.id}).expect(201)).body;
+    const schedule = '/schedules/'+slot.id+'/occurrences/';
+    await call(teacher,'get',schedule+'2025-03-03').expect(404);
+    assert.equal((await call(teacher,'get','/schedules/week/2025-03-03')).body.length,0);
+    assert.equal((await call(teacher,'get',schedule+'2025-03-10')).body.status,'COMPLETED');
+    assert.equal((await call(teacher,'get',schedule+'2030-03-11')).body.status,'PLANNED');
+    assert.equal(slot.roomId, small.id);
+    await call(admin,'patch','/schedules/'+slot.id).send({roomId:null}).expect(400);
+    await call(admin, 'patch', '/schedules/'+slot.id).send({roomId: large.id}).expect(200);
+    const otherGroup = await db.group.create({data: {name: 'Вторая'}});
+    await db.groupTrainer.create({data: {groupId: otherGroup.id, trainerId: secondTrainer.id}});
+    const parallel = {groupId: otherGroup.id, trainerId: secondTrainer.id, weekday:'MONDAY',
+      startsOn:'2030-03-11', startTime:'08:30', endTime:'09:30'};
+    await call(admin, 'post', '/schedules').send({...parallel, roomId:large.id}).expect(409);
+    const secondSlot = (await call(admin, 'post', '/schedules').send({...parallel, roomId:small.id}).expect(201)).body;
+    const oneDay = schedule+'2030-03-11';
+    const otherDay = '/schedules/'+secondSlot.id+'/occurrences/2030-03-11';
+    await call(teacher, 'patch', oneDay).send({roomId:small.id}).expect(409);
+    await call(secondTeacher, 'patch', otherDay).send({status:'CANCELLED'}).expect(200);
+    await call(teacher, 'patch', oneDay).send({roomId:small.id}).expect(200);
+    await call(secondTeacher, 'patch', otherDay).send({status:'PLANNED',roomId:large.id}).expect(200);
+    const weekRooms = async date => (await call(teacher, 'get', '/schedules/week/'+date).expect(200)).body;
+    assert.equal((await weekRooms('2030-03-11')).find(row=>row.scheduleId===slot.id).roomName, small.name);
+    assert.equal((await weekRooms('2030-03-18')).find(row=>row.key===slot.id+'/2030-03-18').roomName, large.name);
+    await call(teacher, 'patch', oneDay).send({roomId:null}).expect(400);
+    assert.equal((await call(teacher, 'get', oneDay).expect(200)).body.roomId, small.id);
+    for (const type of ['ONE_TIME','INDIVIDUAL']) {
+      const rate=(await call(teacher,'post','/tariffs').send({name:type,type,price:200,lessonCount:1,durationDays:7}).expect(201)).body;
+      const issue = async(childId,startDate)=>(await call(teacher,'post','/subscriptions').send({tariffId:rate.id,childId,startDate}).expect(201)).body.id;
+      const start = '2030-04-01', next='2030-04-08';
+      const firstPlan=await issue(student.id,start);
+      const first=(await call(teacher,'post','/schedules/extra').send({type,date:start,roomId:small.id,repeatUntil:'2031-03-31',
+        startTime:type==='ONE_TIME'?'11:00':'14:00',endTime:type==='ONE_TIME'?'12:00':'15:00',subscriptionIds:[firstPlan]}).expect(201)).body;
+      const series=await db.lesson.findMany({where:{seriesId:first.seriesId},orderBy:{lessonDate:'asc'}});
+      assert.equal(series.length,53);
+      assert(series.every(row=>row.roomId === small.id));
+      const extraPath = '/schedules/extra/'+series[1].id;
+      await call(teacher, 'patch', extraPath).send({roomId:large.id, startTime:'08:45',endTime:'09:05'}).expect(409);
+      await call(teacher, 'patch', extraPath).send({roomId:large.id}).expect(200);
+      assert.equal((await weekRooms(next)).find(row=>row.key==='lesson-'+series[1].id).roomName, large.name);
+      await call(admin, 'post', '/schedules').send({...parallel, roomId:small.id, startsOn:start,
+        startTime:type==='ONE_TIME'?'11:10':'14:10',endTime:type==='ONE_TIME'?'11:30':'14:30'}).expect(409);
+      assert.equal(series[0].lessonDate.toISOString().slice(0,10),start);
+      const id=series[1].id;
+      const change='/schedules/extra/'+id;
+      if (type==='INDIVIDUAL') {
+        const replacement=await issue(secondChild.id,start);
+        const firstPath='/schedules/extra/'+first.id;
+        await call(secondTeacher,'patch',firstPath).send({subscriptionIds:[replacement]}).expect(403);
+        await call(teacher,'patch',firstPath).send({subscriptionIds:[replacement]}).expect(200);
+        assert.equal((await db.lesson.findUnique({where:{id:first.id}})).subscriptionId,replacement);
+        assert.deepEqual((await call(teacher,'get',firstPath+'/participants').expect(200)).body,[replacement]);
+        assert.equal((await call(teacher,'get','/lessons/'+first.id+'/attendance')).body.students[0].childId,secondChild.id);
+        assert.equal((await call(teacher,'get','/subscriptions/'+firstPlan)).body.availableToBook,1);
+        assert.deepEqual((await call(teacher,'get',change+'/participants').expect(200)).body,[firstPlan]);
+        const later='/schedules/extra/'+series[2].id;
+        const futureReplacement=await issue(secondChild.id,'2030-04-15');
+        await call(teacher,'patch',later).send({subscriptionIds:[firstPlan,futureReplacement]}).expect(400);
+        await call(teacher,'patch',later).send({subscriptionIds:[futureReplacement]}).expect(200);
+        assert.equal((await call(teacher,'get','/lessons/'+series[2].id+'/attendance')).body.students[0].childId,secondChild.id);
+      }
+      await call(teacher,'patch',change).send({status:'COMPLETED'}).expect(409);
+      const renewed=await issue(student.id,next);
+      if(type==='ONE_TIME'){
+        const more=await issue(secondChild.id,next);
+        await call(secondTeacher,'patch',change).send({subscriptionIds:[more]}).expect(403);
+        await call(teacher,'patch',change).send({subscriptionIds:[firstPlan,more]}).expect(200);
+        assert.equal((await call(teacher,'get','/lessons/'+id+'/attendance')).body.students.length,2);
+        await call(teacher,'patch',change).send({subscriptionIds:[firstPlan]}).expect(200);
+        assert.equal((await call(teacher,'get','/lessons/'+id+'/attendance')).body.students.length,1);
+      }
+      await call(teacher,'patch',change).send({status:'COMPLETED'}).expect(200);
+      await call(teacher,'patch',change).send({status:'COMPLETED'}).expect(200);
+      assert.equal((await call(teacher,'get','/subscriptions/'+renewed)).body.remainingLessons,0);
+      assert.equal((await call(teacher,'get','/subscriptions/'+firstPlan)).body.remainingLessons,1);
+    }
+    console.log('PASS weekly series, renewal, editable roster, effective dates, automatic group status and fixed monthly tariff.');
     console.log('PASS personal tariffs, teacher isolation, individual/group bookings, roster, reservations, completion, replay and cancellation.');
 
     console.log(

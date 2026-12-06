@@ -110,7 +110,20 @@ enum Weekday {
   SUNDAY
 }
 
+model Room {
+  id        Int        @id @default(autoincrement())
+  name      String     @unique @db.VarChar(100)
+  schedules Schedule[]
+  lessons   Lesson[]
+
+  @@map("rooms")
+}
+
 model Schedule {
+  roomId Int?
+  room   Room? @relation(fields: [roomId], references: [id], onDelete: Restrict)
+
+  startsOn DateTime @default(dbgenerated("((CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow')::date)")) @db.Date
   id        Int      @id @default(autoincrement())
   groupId   Int
   trainerId Int
@@ -125,6 +138,7 @@ model Schedule {
 
   @@index([groupId, weekday])
   @@index([trainerId, weekday])
+  @@index([roomId, weekday])
   @@map("schedules")
 }
 
@@ -190,6 +204,7 @@ model Subscription {
   tariff  Tariff   @relation(fields: [tariffId], references: [id], onDelete: Restrict)
   trainer Trainer? @relation(fields: [trainerId], references: [id], onDelete: Restrict)
   lessons Lesson[]
+  invitations LessonInvitation[]
   payments Payment[]
   bookings LessonBooking[]
 
@@ -200,6 +215,9 @@ model Subscription {
 }
 
 model Lesson {
+  roomId Int?
+  room   Room? @relation(fields: [roomId], references: [id], onDelete: Restrict)
+
   id             Int          @id @default(autoincrement())
   type           LessonType
   groupId        Int?
@@ -216,6 +234,8 @@ model Lesson {
   subscription Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
   trainer      Trainer       @relation(fields: [trainerId], references: [id], onDelete: Restrict)
   schedule     Schedule?     @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  seriesId String? @db.Uuid
+  invitations LessonInvitation[]
   attendance   Attendance[]
   bookings LessonBooking[]
 
@@ -224,7 +244,18 @@ model Lesson {
   @@index([groupId, lessonDate])
   @@index([trainerId, lessonDate])
   @@index([subscriptionId])
+  @@index([roomId, lessonDate])
   @@map("lessons")
+}
+
+model LessonInvitation {
+  lessonId Int
+  sourceId Int
+  lesson Lesson @relation(fields:[lessonId],references:[id],onDelete:Cascade)
+  source Subscription @relation(fields:[sourceId],references:[id],onDelete:Restrict)
+  @@id([lessonId,sourceId])
+  @@index([sourceId])
+  @@map("lesson_invitations")
 }
 
 model LessonBooking {

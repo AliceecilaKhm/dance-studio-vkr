@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { groupStatus } from '../schedules/group-status';
 import { Prisma } from '../generated/prisma/client';
 import { LessonStatus, Role } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
@@ -36,7 +37,7 @@ export class AttendanceService {
     const lesson = await tx.lesson.findUnique({
       where: { id: lessonId },
       select: {
-        trainerId: true, groupId: true, status: true, type: true,
+        trainerId: true, groupId: true, status: true, type: true, lessonDate:true, endTime:true,
         subscription: { select: { childId: true } },
       },
     });
@@ -47,9 +48,9 @@ export class AttendanceService {
     // Keep existing marks accessible even after a child moves out of the group.
     const participants: Prisma.ChildWhereInput = lesson.subscription
       ? { id: lesson.subscription.childId }
-      : lesson.type === 'ONE_TIME' ? { subscriptions: {some: {bookings: {some: {lessonId}}}} }
+      : lesson.type !== 'GROUP' ? { subscriptions: {some: {OR:[{bookings:{some:{lessonId}}},{invitations:{some:{lessonId}}}]}} }
       : { OR: [{ groupId: lesson.groupId!, status: 'ACTIVE' }, { attendance: { some: { lessonId } } }] };
-    return { status: lesson.status, participants };
+    return { status: lesson.type==='GROUP' ? groupStatus(lesson.lessonDate.toISOString().slice(0,10),lesson.endTime.toISOString().slice(11,16),lesson.status) : lesson.status, participants };
   }
 
   async roster(lessonId: number, userId: number) {

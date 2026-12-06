@@ -32,6 +32,11 @@ export class SchedulesController {
     return this.schedules.createExtra(dto, req.user);
   }
 
+  @Get('extra/:id/participants')
+  participants(@Param() params: ScheduleIdDto, @Req() req: {user: Actor}) {
+    return this.schedules.participants(params.id, req.user);
+  }
+
   @Patch('extra/:id')
   editExtra(@Param() params: ScheduleIdDto, @Body() dto: EditExtraLessonDto, @Req() req: {user: Actor}) {
     return this.schedules.editExtra(params.id, dto, req.user);

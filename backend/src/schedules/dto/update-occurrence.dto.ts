@@ -4,7 +4,7 @@ import { LessonStatus } from '../../generated/prisma/enums';
 import { CreateScheduleDto } from './create-schedule.dto';
 
 export class UpdateOccurrenceDto extends PartialType(
-  PickType(CreateScheduleDto, ['trainerId', 'startTime', 'endTime'] as const),
+  PickType(CreateScheduleDto, ['roomId', 'trainerId', 'startTime', 'endTime'] as const),
   { skipNullProperties: false },
 ) {
   @ValidateIf((_, value) => value !== undefined)

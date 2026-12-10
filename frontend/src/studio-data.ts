@@ -8,6 +8,7 @@ export type Person = {
   middleName?: string | null
 }
 export type Student = Person & {
+  phone: string | null
   groupId: number
   group?: { name: string }
   birthDate: string | null

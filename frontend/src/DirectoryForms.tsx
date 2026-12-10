@@ -1,3 +1,4 @@
+import { ParentFields, parentPayload } from './Parents'
 import { childStatus } from './studio-data'
 import { useState } from 'react'
 import { useList, fullName } from './studio-data'
@@ -69,8 +70,10 @@ export function StudentForm({
         unchanged={close}
         method={student ? 'PATCH' : 'POST'}
         path={student ? '/children/' + student.id : '/children'}
+        extraData={student ? undefined : parentPayload}
         fields={[
           ...names(student),
+          {name:'phone',label:'Телефон ученика',type:'tel',optional:true,value:student?.phone},
           {
             name: 'groupId',
             label: 'Группа',
@@ -109,7 +112,9 @@ export function StudentForm({
             options: childStatus,
           },
         ]}
-      />
+      >
+        {!student && <ParentFields token={token} />}
+      </Editor>
     </Modal>
   )
 }

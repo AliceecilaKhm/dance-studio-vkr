@@ -47,8 +47,12 @@ export default function Editor({
   method = 'POST',
   saved,
   unchanged,
+  children,
+  extraData,
   caption = 'Сохранить',
 }: {
+  children?: ReactNode
+  extraData?: (form: FormData) => Record<string, unknown>
   fields: Field[]
   path: string
   token: string
@@ -62,7 +66,7 @@ export default function Editor({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
-    const body: Record<string, unknown> = {}
+    const body: Record<string, unknown> = extraData?.(form) ?? {}
     for (const f of fields) {
       const raw = String(form.get(f.name) ?? '').trim()
       if (!f.optional && !raw) {
@@ -120,12 +124,15 @@ export default function Editor({
                 name={f.name}
                 type={f.type ?? 'text'}
                 required={!f.optional}
+                min={f.type === 'time' ? '08:00' : undefined}
+                max={f.type === 'time' ? (f.name === 'startTime' ? '22:59' : '23:00') : undefined}
                 step={f.step}
                 defaultValue={f.value ?? ''}
               />
             )}
           </label>
         ))}
+        {children}
         {error && <p role="alert">{error}</p>}
         <button className="primary">{busy ? 'Сохранение…' : caption}</button>
       </fieldset>

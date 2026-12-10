@@ -133,6 +133,16 @@ export function PlanList({
   group?: Group
 }) {
   const list = useList<Plan>(path, token)
+  const [kind, setKind] = useState('')
+  const [tariff, setTariff] = useState('')
+  const [status, setStatus] = useState('')
+  const [student, setStudent] = useState('')
+  const [unpaid, setUnpaid] = useState(false)
+  const tariffs = new Map(list.items.filter(p => !kind || p.tariff.type === kind).map(p => [String(p.tariff.id), p.tariff.name]))
+  const visible = list.items.filter(p => (!kind || p.tariff.type === kind) &&
+    (!tariff || String(p.tariff.id) === tariff) && (!status || p.status === status) &&
+    fullName(p.child).toLocaleLowerCase().includes(student.trim().toLocaleLowerCase()) &&
+    (!unpaid || Number(p.balance) > 0))
   const [selected, setSelected] = useState<number | null>(null)
   const plan = list.items.find((p) => p.id === selected)
   if (list.status)
@@ -162,8 +172,23 @@ export function PlanList({
           {withoutMonthly.map(fullName).join(', ')}
         </p>
       )}
-      {!list.items.length ? (
-        <p>За выбранный период абонементов нет.</p>
+      <div className="bill-tools">
+        <label>Тип тарифа<select value={kind} onChange={e=>{setKind(e.target.value);setTariff('')}}>
+          <option value="">Все типы</option>{Object.entries(kinds).map(([k,v])=><option key={k} value={k}>{v}</option>)}
+        </select></label>
+        <label>Тариф<select value={tariff} onChange={e=>setTariff(e.target.value)}>
+          <option value="">Все тарифы</option>{Array.from(tariffs, ([id,name])=><option key={id} value={id}>{name}</option>)}
+        </select></label>
+        {!group && <>
+          <label>Ученик<input type="search" value={student} onChange={e=>setStudent(e.target.value)} /></label>
+          <label>Статус<select value={status} onChange={e=>setStatus(e.target.value)}>
+            <option value="">Все статусы</option>{Object.entries(statuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}
+          </select></label>
+          <label><input type="checkbox" checked={unpaid} onChange={e=>setUnpaid(e.target.checked)} />Есть долг</label>
+        </>}
+      </div>
+      {!visible.length ? (
+        <p>Абонементов по выбранным условиям нет.</p>
       ) : group ? (
         <div
           className="bill-scroll"
@@ -188,7 +213,7 @@ export function PlanList({
               </tr>
             </thead>
             <tbody>
-              {list.items.map((p) => (
+              {visible.map((p) => (
                 <PaymentRow
                   key={p.id}
                   plan={p}
@@ -203,7 +228,7 @@ export function PlanList({
         </div>
       ) : (
         <div className="group-grid plan-grid">
-          {list.items.map(p => (
+          {visible.map(p => (
             <button type="button" className="group-tile plan-tile" key={p.id}
               data-cover={{MONTHLY_GROUP: 0, INDIVIDUAL: 1, ONE_TIME: 2}[p.tariff.type]}
               onClick={() => setSelected(p.id)}>

@@ -88,7 +88,7 @@ export default function App() {
         onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setExpanded(false)}}
         onKeyDown={e=>{if(e.key==='Escape')setExpanded(false)}}>
         <button className="studio-mark" aria-label="Меню студии" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}><i>✷</i><span>Звезда</span></button>
-        <nav aria-label="Меню студии">{sections.filter(name => name !== 'Напоминания' || user.role === 'ADMIN').map((name,i)=>
+        <nav aria-label="Меню студии">{sections.map((name,i)=>
           <button key={name} title={name} aria-current={name===section?'page':undefined} onClick={()=>{setSection(name);setStaffView('list');setExpanded(false)}}><i aria-hidden="true">{['▦','◉','◇','◎','₽','☑'][i]}</i><span>{name}</span></button>)}</nav>
         <footer><small>{user.login} · {user.role==='ADMIN'?'Администратор':'Преподаватель'}</small>{themeSwitch}
           <button title="Выйти" onClick={signOut}><i aria-hidden="true">↪</i><span>Выйти</span></button></footer></aside>
@@ -99,7 +99,7 @@ export default function App() {
         {section==='Группы' && <Groups accountId={user.id} admin={user.role==='ADMIN'} token={token}/>}
         {section==='Ученики' && <Students admin={user.role==='ADMIN'} token={token}/>}
         {section==='Тарифы и абонементы' && <Billing token={token} user={user} />}
-        {section==='Напоминания' && user.role === 'ADMIN' && <Reminders token={token} accountId={user.id} />}
+        {section==='Напоминания' && <Reminders admin={user.role === 'ADMIN'} trainerId={user.trainerId} token={token} accountId={user.id} />}
         {section==='Преподаватели' && <>
           {user.role==='ADMIN' && <nav className="tabs" aria-label="Управление преподавателями">
             <button aria-pressed={staffView==='list'} onClick={()=>setStaffView('list')}>Карточки</button>

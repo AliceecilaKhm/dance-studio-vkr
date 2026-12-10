@@ -55,8 +55,8 @@ export function ExtraForm({ type, date, hour, token, saved, existing }: Omit<Pro
   const clock = (h: number) => String(h).padStart(2,'0') + ':00'
   return <form onSubmit={submit}><fieldset disabled={busy} className="edit-fields">
     <label>Дата занятия<input type="date" required value={day} onChange={e=>{setDay(e.target.value); if (!existing) setIds([])}}/></label>
-    <div className="pair"><label>Начало<input name="startTime" required type="time" defaultValue={existing?.startTime ?? clock(hour)}/></label>
-    <label>Окончание<input name="endTime" required type="time" defaultValue={existing?.endTime ?? (hour === 23 ? '23:59' : clock(hour+1))}/></label></div>
+    <div className="pair"><label>Начало<input name="startTime" min="08:00" max="22:59" required type="time" defaultValue={existing?.startTime ?? clock(hour)}/></label>
+    <label>Окончание<input name="endTime" min="08:00" max="23:00" required type="time" defaultValue={existing?.endTime ?? (hour === 23 ? '23:59' : clock(hour+1))}/></label></div>
     {rooms.status ? <p role="status">{rooms.status}</p> : <label>Зал<select required name="roomId" defaultValue={existing?.roomId ?? ''}>
       <option value="" disabled>{rooms.items.length ? 'Выберите зал' : 'Администратору нужно добавить зал'}</option>
       {rooms.items.map(room => <option key={room.id} value={room.id}>{room.name}</option>)}
@@ -80,7 +80,7 @@ export default function LessonDraft(props: Props) {
   const [type, setType] = useState<ExtraType|'GROUP'>('INDIVIDUAL')
   return <Modal title="Новое занятие" close={props.close}>
     <label>Вид занятия<select value={type} onChange={e=>setType(e.target.value as typeof type)}>
-      <option value="INDIVIDUAL">Индивидуальное</option><option value="ONE_TIME">Совмещённое</option>
+      <option value="INDIVIDUAL">Индивидуальное</option><option value="ONE_TIME">Дополнительное</option>
       {props.admin && <option value="GROUP">Постоянное групповое</option>}
     </select></label>
     {type === 'GROUP' ? <SlotForm token={props.token} date={props.date} hour={props.hour} saved={props.saved}/> :

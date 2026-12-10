@@ -3,7 +3,9 @@ import { listReminders, saveReminder, type Reminder } from './studio-local'
 
 import { DebtList } from './SubscriptionList'
 
-export default function Reminders({ accountId, token }: { accountId: number; token: string }) {
+import { Birthdays, TeacherSchedule, TeacherDebts } from './ReminderPanels'
+
+export default function Reminders({ accountId, token, admin, trainerId }: { accountId: number; token: string; admin: boolean; trainerId: number | null }) {
   const [tasks, setTasks] = useState<Reminder[]>([])
   const [title, setTitle] = useState('')
   const [due, setDue] = useState('')
@@ -53,6 +55,7 @@ export default function Reminders({ accountId, token }: { accountId: number; tok
     )}</ul>
   }
   return <div className="reminder-page">
+    {admin ? <Birthdays token={token} accountId={accountId} /> : <TeacherSchedule token={token} accountId={accountId} trainerId={trainerId} />}
     <section className="reminder-tasks">
       <h2>Мои задачи</h2>
       <p className="local-note">Сохраняются под вашим логином в этом браузере.</p>
@@ -66,7 +69,7 @@ export default function Reminders({ accountId, token }: { accountId: number; tok
       {completed.length > 0 && <details className="completed-tasks"><summary>Выполненные · {completed.length}</summary>{taskList(completed)}</details>}
     </section>
     <section className="reminder-debts"><h2>Неоплаченные занятия</h2>
-      <DebtList token={token} />
+      {admin ? <DebtList token={token} /> : <TeacherDebts token={token} />}
     </section>
   </div>
 }

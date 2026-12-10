@@ -113,8 +113,12 @@
 }
 .bill-history { padding: 0; list-style: none; }
 .bill-history li { padding: .55rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-.plan-tile .group-cover { height: 6rem; }
-.plan-tile .group-cover i { top: -.3rem; }
+.plan-tile .group-cover, .tariff-card .group-cover { height: 3.75rem; overflow: hidden; }
+.tariff-grid .tariff-card { padding: 0; display: flex; }
+.plan-copy { font-size: 1.05rem; }
+.plan-grid .plan-copy small { font-size: .92rem; }
+.plan-grid .plan-copy > strong { font-size: 1.4rem; }
+.plan-tile .group-cover i { top: -1.4rem; }
 .plan-copy { display: flex; flex: 1; flex-direction: column; width: 100%; box-sizing: border-box; padding: 1.1rem; gap: .35rem; overflow-wrap: anywhere; }
 .plan-copy > strong { font-size: 1.2rem; line-height: 1.2; }
 .plan-copy small { color: var(--soft); }

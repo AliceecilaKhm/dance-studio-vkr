@@ -119,7 +119,9 @@ export default function Billing({
             </div>
           <div className="tariff-grid">
             {tariffs.items.map((t) => (
-              <article className="tariff-card" key={t.id}>
+              <article className="group-tile tariff-card" data-cover={{MONTHLY_GROUP:0,INDIVIDUAL:1,ONE_TIME:2}[t.type]} key={t.id}>
+                <span className="group-cover" aria-hidden="true"><i/><i/><i/></span>
+                <div className="plan-copy">
                 <small>
                   {kinds[t.type]} · {t.isActive ? 'Действует' : 'В архиве'}
                 </small>
@@ -138,6 +140,7 @@ export default function Billing({
                 {(admin || t.trainerId != null) && (
                   <button onClick={() => setDialog(t)}>Изменить тариф</button>
                 )}
+                </div>
               </article>
             ))}
           </div>

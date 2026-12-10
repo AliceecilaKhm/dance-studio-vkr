@@ -2,7 +2,7 @@ import type { Person } from './studio-data'
 export const kinds = {
   MONTHLY_GROUP: 'Месячный групповой',
   INDIVIDUAL: 'Индивидуальный',
-  ONE_TIME: 'Совмещённый',
+  ONE_TIME: 'Дополнительный',
 }
 export const statuses = {
   ACTIVE: 'Активен',

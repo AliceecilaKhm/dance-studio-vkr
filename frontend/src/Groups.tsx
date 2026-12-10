@@ -9,6 +9,7 @@ import { useState } from 'react'
 import { childStatus, fullName, useList } from './studio-data'
 import type { Group, Student, Trainer } from './studio-data'
 
+import { ParentCard } from './Parents'
 import { GroupBilling } from './SubscriptionList'
 function StudentCard({
   student,
@@ -25,6 +26,7 @@ function StudentCard({
       'Дата рождения',
       student.birthDate?.slice(0, 10).split('-').reverse().join('.'),
     ],
+    ['Телефон', student.phone],
     ['Рост, см', student.heightCm],
     ['Размер обуви', student.shoeSize],
     ['Статус', student.status === 'ACTIVE' ? 'Активен' : 'Неактивен'],
@@ -51,16 +53,23 @@ function StudentCard({
     </dialog>
   )
 }
+const columns = { heightCm: 'Рост, см', shoeSize: 'Размер обуви', phone: 'Телефон ученика', birthDate: 'Дата рождения' }
+type Column = keyof typeof columns
 function StudentRows({
+  column,
+  token,
   students,
   group,
   edit,
 }: {
+  token: string
+  column?: Column | ''
   edit?: (student: Student) => void
   students: Student[]
   group?: string
 }) {
   const [selected, select] = useState<Student | null>(null)
+  const [family, setFamily] = useState<Student | null>(null)
   return (
     <>
       <ul className="rows people-list">
@@ -68,6 +77,7 @@ function StudentRows({
           <li key={s.id}>
             <div>
               <strong>{fullName(s)}</strong>
+              {column && <small>{columns[column]} · {column === 'birthDate' ? s.birthDate?.slice(0,10).split('-').reverse().join('.') ?? '—' : s[column] ?? '—'}</small>}
               {!group && <small>{s.group?.name}</small>}
             </div>
             <div className="row-actions">
@@ -78,10 +88,12 @@ function StudentRows({
             >
               Карточка ученика
             </button>
+            <button onClick={() => setFamily(s)} aria-label={'Родители: ' + fullName(s)}>Родители</button>
             </div>
           </li>
         ))}
       </ul>
+      {family && <ParentCard token={token} student={family} close={() => setFamily(null)} />}
       {selected && (
         <StudentCard
           student={selected}
@@ -97,7 +109,12 @@ export function Students({ token, admin }: { token: string; admin: boolean }) {
   const [search, setSearch] = useState(''),
     [group, setGroup] = useState(''),
     [statusFilter, setFilter] = useState('')
+  const [parentName,setParentName] = useState('')
+  const [parentPhone,setParentPhone] = useState('')
+  const [column,setColumn] = useState<Column | ''>('')
   const params = new URLSearchParams()
+  if (parentName.trim()) params.set('parentName', parentName.trim())
+  if (parentPhone.trim()) params.set('parentPhone', parentPhone.trim())
   if (search.trim()) params.set('search', search.trim())
   if (group) params.set('groupId', group)
   if (statusFilter) params.set('status', statusFilter)
@@ -106,6 +123,14 @@ export function Students({ token, admin }: { token: string; admin: boolean }) {
   return (
     <>
       <div className="filters">
+        <label>
+          ФИО родителя<input value={parentName} onChange={e=>setParentName(e.target.value)} />
+        </label>
+        <label>Телефон родителя<input type="tel" value={parentPhone} onChange={e=>setParentPhone(e.target.value)} /></label>
+        <label>Показать в списке<select value={column} onChange={e=>setColumn(e.target.value as Column | '')}>
+          <option value="">Только основные данные</option>
+          {Object.entries(columns).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+        </select></label>
         <label>
           Поиск по имени или фамилии
           <input
@@ -147,7 +172,7 @@ export function Students({ token, admin }: { token: string; admin: boolean }) {
         (!students.items.length ? (
           <p>Ученики не найдены.</p>
         ) : (
-          <StudentRows
+          <StudentRows token={token} column={column}
             students={students.items}
             edit={admin ? setEditing : undefined}
           />
@@ -306,7 +331,7 @@ export default function Groups({
       </nav>
       {tab === 'Состав группы' ? (
         group.children.length ? (
-          <StudentRows students={group.children} group={group.name} />
+          <StudentRows token={token} students={group.children} group={group.name} />
         ) : (
           <p>В группе пока нет учеников.</p>
         )

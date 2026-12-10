@@ -3,20 +3,29 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { BadRequestException, NotFoundException, ConflictException } from '@nestjs/common';
+import { Role } from '../generated/prisma/enums';
 import { hash } from 'argon2';
 import { Prisma } from '../generated/prisma/client';
 
-const publicUser = { id: true, login: true, role: true, isActive: true, createdAt: true, trainerId: true } as const;
+const publicUser = { firstName:true,lastName:true,middleName:true,phone:true, id: true, login: true, role: true, isActive: true, createdAt: true, trainerId: true } as const;
 
 @Injectable()
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(createUserDto: CreateUserDto) {
+  async promote(id: number) {
+    const user = await this.findOne(id);
+    if (!user.isActive) throw new BadRequestException('Учётная запись отключена');
+    return this.prisma.user.update({where: {id, isActive: true}, data: {role: Role.ADMIN}, select: publicUser});
+  }
+
+  async create(createUserDto: CreateUserDto, role: Role = Role.TRAINER, profile: {firstName?:string;lastName?:string;middleName?:string;phone?:string} = {}) {
     const passwordHash = await hash(createUserDto.password);
     try {
       return await this.prisma.user.create({
         data: {
+          ...profile,
+          role,
           login: createUserDto.login,
           passwordHash: passwordHash,
         },
@@ -92,7 +101,15 @@ export class UsersService {
     }
   }
 
-  remove(id: number) {
-    return `This action removes a #${id} user`;
+  async disable(id: number, actorId: number) {
+    if (actorId === id) throw new BadRequestException('Нельзя отключить свою учётную запись');
+    return this.prisma.$transaction(async tx => {
+      await tx.$executeRawUnsafe('LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE');
+      const actor = await tx.user.findUnique({where:{id:actorId}});
+      if (!actor?.isActive || actor.role !== Role.ADMIN) throw new BadRequestException('Доступ администратора недоступен');
+      const target = await tx.user.findUnique({where:{id}});
+      if (!target) throw new NotFoundException('Пользователь не найден');
+      return tx.user.update({where:{id},data:{isActive:false},select:publicUser});
+    });
   }
 }

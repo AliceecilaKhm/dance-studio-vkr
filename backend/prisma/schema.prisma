@@ -14,7 +14,36 @@ enum Role{
   ADMIN
 }
 
+model Task {
+  deleted   Boolean @default(false)
+  accountId Int
+  id        String
+  title     String
+  due       String
+  done      Boolean
+  created   DateTime
+  owner     User @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@id([accountId, id])
+  @@map("tasks")
+}
+
+model LessonNote {
+  accountId Int
+  occurrence String
+  text String
+  owner User @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  @@id([accountId, occurrence])
+  @@map("lesson_notes")
+}
+
 model User {
+  notes LessonNote[]
+  firstName String?
+  lastName String?
+  middleName String?
+  phone String?
+  tasks Task[]
   id Int @id @default(autoincrement())
   login String @unique
   passwordHash String

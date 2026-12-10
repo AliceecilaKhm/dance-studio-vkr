@@ -87,7 +87,5 @@ export class TrainersService {
     });
   }
 
-  remove(id: number) {
-    return `This action removes a #${id} trainer`;
-  }
+
 }

@@ -1,5 +1,6 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Req } from '@nestjs/common';
 import { UsersService } from './users.service';
+import { CreateAdminDto } from './dto/create-admin.dto';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { ParseIntPipe } from '@nestjs/common';
@@ -14,6 +15,16 @@ export class UsersController {
   @Post()
   create(@Body() createUserDto: CreateUserDto) {
     return this.usersService.create(createUserDto);
+  }
+
+  @Post('admins')
+  createAdmin(@Body() dto: CreateAdminDto) {
+    return this.usersService.create(dto, Role.ADMIN, {firstName:dto.firstName,lastName:dto.lastName,middleName:dto.middleName,phone:dto.phone});
+  }
+
+  @Patch(':id/promote')
+  promote(@Param('id', ParseIntPipe) id: number) {
+    return this.usersService.promote(id);
   }
 
   @Get()
@@ -31,8 +42,8 @@ export class UsersController {
     return this.usersService.update(id, updateUserDto);
   }
 
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.usersService.remove(+id);
+  @Patch(':id/disable')
+  disable(@Param('id', ParseIntPipe) id: number, @Req() req: {user:{id:number}}) {
+    return this.usersService.disable(id, req.user.id);
   }
 }

@@ -52,8 +52,5 @@ export class TrainersController {
     return this.trainersService.update(id, updateTrainerDto);
   }
 
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.trainersService.remove(+id);
-  }
+
 }

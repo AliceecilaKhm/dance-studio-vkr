@@ -1,0 +1,6 @@
+CREATE TABLE "tasks" (
+  "accountId" INTEGER NOT NULL REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "id" TEXT NOT NULL, "title" TEXT NOT NULL, "due" TEXT NOT NULL,
+  "done" BOOLEAN NOT NULL, "created" TIMESTAMP(3) NOT NULL,
+  PRIMARY KEY ("accountId","id")
+);

@@ -5,24 +5,33 @@ import { attendancePath } from './lesson-access'
 import { api } from './studio-api'
 import type { Entry } from './Calendar'
 
-function LocalField({storageKey, label, date = false, changed}: {
-  storageKey: string; label: string; date?: boolean; changed?: () => void
-}) {
-  const [value,setValue] = useState(() => localStorage.getItem(storageKey) ?? '')
-  const [error,setError] = useState('')
-  function update(value: string) {
-    setValue(value)
-    try { localStorage.setItem(storageKey,value); setError(''); changed?.() }
-    catch { setError('Браузер не смог сохранить запись.') }
+function LessonPlan({occurrence, token}: {occurrence:string; token:string}) {
+  const [value,setValue] = useState('')
+  const [busy,setBusy] = useState(true)
+  const [loaded,setLoaded] = useState(false)
+  const [message,setMessage] = useState('')
+  const [retry,setRetry] = useState(0)
+  useEffect(() => {
+    const abort = new AbortController()
+    setBusy(true)
+    api<{text:string|null}>('/me/tasks/lesson-note?'+new URLSearchParams({occurrence}),token,{signal:abort.signal})
+      .then(note=>{if (!abort.signal.aborted) {setValue(note.text ?? '');setLoaded(true);setMessage('')}})
+      .catch(()=>{if (!abort.signal.aborted) setMessage('Не удалось загрузить план.')})
+      .finally(()=>{if (!abort.signal.aborted) setBusy(false)})
+    return ()=>abort.abort()
+  },[occurrence,token,retry])
+  async function save() {
+    setBusy(true)
+    try {await api('/me/tasks/lesson-note',token,{method:'PUT',body:JSON.stringify({occurrence,text:value})});setMessage('План сохранён')}
+    catch {setMessage('Не удалось сохранить план. Повторите сохранение.')}
+    finally {setBusy(false)}
   }
-  return <label>{label}{date
-    ? <input type="date" value={value} onChange={e=>update(e.target.value)} />
-    : <textarea value={value} onChange={e=>update(e.target.value)} />}
-    {error && <span role="alert">{error}</span>}
-  </label>
+  return <div><label>План урока<textarea value={value} disabled={busy || !loaded} onChange={e=>{setValue(e.target.value);setMessage('Есть несохранённые изменения')}} /></label>
+    {loaded ? <button disabled={busy} onClick={save}>Сохранить план</button> : !busy && <button onClick={()=>setRetry(n=>n+1)}>Повторить загрузку</button>}
+    {message && <small role="status">{message}</small>}</div>
 }
 
-function TodayLesson({entry, token, accountId}: {entry: Entry; token: string; accountId: number}) {
+function TodayLesson({entry, token}: {entry: Entry; token: string}) {
   const [people,setPeople] = useState('Загрузка состава…')
   useEffect(() => {
     const abort = new AbortController()
@@ -34,19 +43,37 @@ function TodayLesson({entry, token, accountId}: {entry: Entry; token: string; ac
   const occurrence = entry.scheduleId && entry.originalDate ? entry.scheduleId + '/' + entry.originalDate : entry.key
   return <li><strong>{entry.startTime}–{entry.endTime} · {entry.title}</strong>
     <p>{entry.roomName} · {people}</p>
-    <LocalField storageKey={'studio.lessonNote.'+accountId+'.'+occurrence} label="План урока" />
+    <LessonPlan key={occurrence} occurrence={occurrence} token={token} />
   </li>
 }
 
 export function TeacherSchedule({token, accountId, trainerId}: {token:string; accountId:number; trainerId:number|null}) {
+  const [importState,setImportState] = useState('loading')
+  const [retry,setRetry] = useState(0)
+  useEffect(()=>{
+    let active = true
+    async function migrate() {
+      const prefix = 'studio.lessonNote.' + accountId + '.'
+      const keys = Object.keys(localStorage).filter(key=>key.startsWith(prefix))
+      for (const key of keys) {
+        if (!active) return
+        const text = localStorage.getItem(key)
+        if (text === null) continue
+        await api('/me/tasks/lesson-note/import', token, {method:'POST',body:JSON.stringify({occurrence:key.slice(prefix.length),text})})
+        if (active && localStorage.getItem(key) === text) localStorage.removeItem(key)
+      }
+    }
+    migrate().then(()=>{if(active)setImportState('done')}).catch(()=>{if(active)setImportState('error')})
+    return ()=>{active=false}
+  },[accountId,token,retry])
   const today = studioDate()
   const week = useList<Entry>('/schedules/week/'+today,token)
   const lessons = week.items.filter(e=>e.date===today && e.trainerId===trainerId && e.status!=='CANCELLED')
     .sort((a,b)=>a.startTime.localeCompare(b.startTime))
   return <section><h2>Занятия сегодня · {dateLabel(today)}</h2>
-    <small>Планы уроков сохраняются в этом браузере.</small>
-    {week.status || (!lessons.length ? <p>На сегодня занятий нет.</p> :
-      <ul className="bill-history">{lessons.map(e=><TodayLesson key={e.key} entry={e} token={token} accountId={accountId}/>)}</ul>)}
+    {importState === 'error' && <p role="alert">Не удалось перенести планы из браузера. <button onClick={()=>setRetry(n=>n+1)}>Повторить</button></p>}
+    {importState === 'done' && (week.status || (!lessons.length ? <p>На сегодня занятий нет.</p> :
+      <ul className="bill-history">{lessons.map(e=><TodayLesson key={e.key} entry={e} token={token}/>)}</ul>))}
   </section>
 }
 

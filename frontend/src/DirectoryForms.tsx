@@ -234,6 +234,7 @@ export function TrainerCard({
   )
 }
 type Account = {
+  firstName:string|null; lastName:string|null; middleName:string|null; phone:string|null
   trainerId: number | null
   id: number
   login: string
@@ -241,19 +242,35 @@ type Account = {
   isActive: boolean
   createdAt: string
 }
-export function Accounts({ token }: { token: string }) {
+export function Accounts({ token, viewerId }: { token: string; viewerId:number }) {
+
+  const [promoting, setPromoting] = useState(false)
+  const [roleError, setRoleError] = useState('')
+  async function promote(person: Account) {
+    if (!window.confirm('Выдать полные права администратора пользователю ' + person.login + '?')) return
+    setPromoting(true)
+    setRoleError('')
+    try {
+      await api('/users/' + person.id + '/promote', token, {method:'PATCH'})
+      select(null)
+      refresh()
+    } catch (e) { setRoleError(e instanceof Error ? e.message : 'Не удалось изменить роль') }
+    finally { setPromoting(false) }
+  }
   const trainers = useList<Trainer>('/trainers', token)
   const { items, status, refresh } = useList<Account>('/users', token),
     [selected, select] = useState<Account | null>(null)
   return (
     <>
       <h2>Учётные записи</h2>
+      {roleError && <p role="alert">{roleError}</p>}
       {status || (
         <ul className="rows">
           {items.map((a) => (
             <li key={a.id}>
-              {a.login}
-              <button onClick={() => select(a)}>Карточка</button>
+              {[a.lastName,a.firstName,a.middleName].filter(Boolean).join(' ') || trainers.items.filter(t=>t.id===a.trainerId).map(fullName).join('')} {a.login} · {a.role === 'ADMIN' ? 'Администратор' : 'Преподаватель'}
+              <button onClick={() => {setRoleError('');select(a)}}>Карточка</button>
+              {a.isActive && a.role === 'TRAINER' && <button disabled={promoting} onClick={() => promote(a)}>Выдать права администратора</button>}
             </li>
           ))}
         </ul>
@@ -261,11 +278,21 @@ export function Accounts({ token }: { token: string }) {
       {selected && (
         <Modal title={selected.login} close={() => select(null)}>
           <p>{selected.role === 'ADMIN' ? 'Администратор' : 'Преподаватель'}</p>
+          <p>{[selected.lastName,selected.firstName,selected.middleName].filter(Boolean).join(' ')} {selected.phone}</p>
+          {selected.isActive && selected.id !== viewerId && <button disabled={promoting} onClick={async ()=>{
+            if (!window.confirm('Отключить вход для ' + selected.login + '?')) return
+            setPromoting(true)
+            try {await api('/users/'+selected.id+'/disable',token,{method:'PATCH'});select(null);refresh()}
+            catch(e){setRoleError(e instanceof Error ? e.message : 'Не удалось отключить запись')}
+            finally{setPromoting(false)}
+          }}>Отключить учётную запись</button>}
           <p>{selected.isActive ? 'Активен' : 'Отключён'}</p>
           <p>
             Дата регистрации:{' '}
             {new Date(selected.createdAt).toLocaleDateString('ru-RU')}
           </p>
+          {selected.isActive && selected.role === 'TRAINER' && <button disabled={promoting} onClick={() => promote(selected)}>Выдать права администратора</button>}
+          {roleError && <p role="alert">{roleError}</p>}
           {selected.role === 'TRAINER' && (trainers.status || <Editor
             token={token}
             method="PATCH"

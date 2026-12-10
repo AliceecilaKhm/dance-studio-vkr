@@ -13,6 +13,9 @@ export default function Registration({ accountId, token, back }: {
     const raw = sessionStorage.getItem(storageKey)
     return raw ? JSON.parse(raw) : null
   })
+  const [linkExisting, setLinkExisting] = useState(Boolean(progress?.checkCards))
+  const [kind, setKind] = useState('TRAINER')
+  const admin = kind === 'ADMIN'
   const [choice, setChoice] = useState(progress?.checkCards ? '' : 'new')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -39,12 +42,18 @@ export default function Registration({ accountId, token, back }: {
       birthDate: text('birthDate') || undefined, middleName: text('middleName') || undefined, phone: text('phone'), specialization: text('specialization') }
     setError('')
     if (!progress && password !== fields.get('repeat')) { setError('Пароли не совпадают.'); return }
-    if (!progress?.trainerId && choice === 'new' && (!profile.firstName || !profile.lastName || !profile.specialization)) {
+    if (!admin && !progress?.trainerId && choice === 'new' && (!profile.firstName || !profile.lastName || !profile.specialization)) {
       setError('Заполни имя, фамилию и специализацию.'); return
     }
     setBusy(true)
     let current = progress
     try {
+      if (admin) {
+        const {firstName,lastName,middleName,phone} = profile
+        await api('/users/admins', token, {method:'POST',body:JSON.stringify({login,password,firstName,lastName,middleName,phone})})
+        setCreated(login)
+        return
+      }
       if (!current) {
         const user = await api<Account>('/users', token, {method: 'POST', body: JSON.stringify({login, password})})
         current = { userId: user.id, login }
@@ -90,27 +99,31 @@ export default function Registration({ accountId, token, back }: {
   }
 
   return <section className="registration">
-    <h2>Новый преподаватель</h2>
-    {created ? <p role="status">Карточка преподавателя связана с логином {created}.</p> :
+    <h2>Добавить пользователя</h2>
+    {created ? <p role="status">Учётная запись {created} создана.</p> :
       <form onSubmit={submit}>
         <fieldset className="edit-fields" disabled={busy}>
-          <legend>Карточка преподавателя</legend>
+          <legend>Тип пользователя</legend>
+          <label>Создать карточку<select value={kind} disabled={!!progress} onChange={e=>{setKind(e.target.value); setError('')}}>
+            <option value="TRAINER">Карточка преподавателя</option><option value="ADMIN">Карточка администратора</option>
+          </select></label>
           {progress?.trainerId ? <p>Карточка выбрана. Осталось подтвердить привязку к логину.</p> : <>
             {progress?.checkCards && <p>Проверь список: если карточка уже появилась, выбери её для продолжения.</p>}
-            <label>Карточка преподавателя<select aria-label="Карточка преподавателя" value={choice} onChange={e => setChoice(e.target.value)} required>
+            {!admin && freeCards.length > 0 && !linkExisting && choice === 'new' && <button type="button" onClick={()=>{setLinkExisting(true);setChoice('')}}>Привязать существующую карточку</button>}
+            {!admin && (linkExisting || progress?.checkCards || choice !== 'new') && <label>Использовать карточку<select aria-label="Карточка преподавателя" value={choice} onChange={e => {setChoice(e.target.value);setLinkExisting(e.target.value !== 'new')}} required>
               <option value="" disabled>Выбрать карточку</option>
               <option value="new">Создать новую карточку</option>
               {freeCards.map(t => <option value={t.id} key={t.id}>{fullName(t)}</option>)}
-            </select></label>
-            {choice === 'new' && <>
+            </select></label>}
+            {(admin || choice === 'new') && <>
               <div className="pair">
                 <label>Фамилия<input name="lastName" required /></label>
                 <label>Имя<input name="firstName" required /></label>
               </div>
               <label>Отчество<input name="middleName" /></label>
-              <label>Дата рождения (по желанию)<input type="date" name="birthDate" /></label>
+              {!admin && <label>Дата рождения (по желанию)<input type="date" name="birthDate" /></label>}
               <label>Телефон<input type="tel" name="phone" required placeholder="+7…" /></label>
-              <label>Специализация<input name="specialization" required /></label>
+              {!admin && <label>Специализация<input name="specialization" required /></label>}
             </>}
             {listStatus && <small role="status">{listStatus}</small>}
           </>}
@@ -126,8 +139,8 @@ export default function Registration({ accountId, token, back }: {
           </>}
         </fieldset>
         {error && <p role="alert">{error}</p>}
-        <button className="primary" disabled={busy || (!progress?.trainerId && !choice)}>
-          {busy ? 'Сохранение…' : progress ? 'Завершить привязку' : 'Создать преподавателя'}
+        <button className="primary" disabled={busy || (!admin && !progress?.trainerId && !choice)}>
+          {busy ? 'Сохранение…' : progress ? 'Завершить привязку' : 'Создать пользователя'}
         </button>
       </form>}
     <button className="link" disabled={busy} onClick={back}>К списку преподавателей</button>

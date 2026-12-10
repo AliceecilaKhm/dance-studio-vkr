@@ -1,3 +1,4 @@
+import {api, ApiError} from './studio-api'
 import {Accounts} from './DirectoryForms'
 import Ferme from './Ferme'
 import StudioHeader from './StudioHeader'
@@ -30,6 +31,7 @@ export default function App() {
     localStorage.setItem('studio.theme', light ? 'light' : 'dark')
   }, [light])
   const themeSwitch = <button aria-pressed={light} title="Светлая тема" onClick={()=>setLight(!light)}><i aria-hidden="true">{light?'☼':'☾'}</i><span>Светлая тема</span></button>
+  const [attempt, retry] = useState(0)
   const [user, setUser] = useState<StudioUser | null>(null)
   const [busy, setBusy] = useState(() => Boolean(sessionStorage.getItem(tokenKey)))
   const [error, setError] = useState('')
@@ -37,18 +39,19 @@ export default function App() {
   useEffect(() => {
     const token = sessionStorage.getItem(tokenKey)
     if (!token) return
+    setBusy(true)
     let active = true
-    loadProfile(token)
+    api<StudioUser>('/auth/me', token)
       .then(profile => { if (active) setUser(profile) })
       .catch(reason => {
         if (active) {
-          sessionStorage.removeItem(tokenKey)
+          if (reason instanceof ApiError && reason.status === 401) sessionStorage.removeItem(tokenKey)
           setError(errorMessage(reason))
         }
       })
       .finally(() => { if (active) setBusy(false) })
     return () => { active = false }
-  }, [])
+  }, [attempt])
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -104,19 +107,23 @@ export default function App() {
           {user.role==='ADMIN' && <nav className="tabs" aria-label="Управление преподавателями">
             <button aria-pressed={staffView==='list'} onClick={()=>setStaffView('list')}>Карточки</button>
             <button aria-pressed={staffView==='accounts'} onClick={()=>setStaffView('accounts')}>Учётные записи</button>
-            <button aria-pressed={staffView==='register'} onClick={()=>setStaffView('register')}>Добавить преподавателя</button>
+            <button aria-pressed={staffView==='register'} onClick={()=>setStaffView('register')}>Добавить пользователя</button>
           </nav>}
           {staffView==='list' ? <Trainers admin={user.role==='ADMIN'} token={token}/> : user.role==='ADMIN' &&
-            (staffView==='register' ? <Registration accountId={user.id} token={token} back={()=>setStaffView('list')}/> : <Accounts token={token}/>)}
+            (staffView==='register' ? <Registration accountId={user.id} token={token} back={()=>setStaffView('list')}/> : <Accounts token={token} viewerId={user.id}/>)}
         </>}
       </section></main>
   }
   return <main className="auth-shell"><div className="auth-art"><Ferme/></div>
     <section className="auth-panel">{themeSwitch}<p className="brand">Танцевальная студия «Звезда»</p><h1>Вход в студию</h1>
-      <form onSubmit={handleSubmit} aria-busy={busy}>
+      {sessionStorage.getItem(tokenKey) ? <section aria-busy={busy}>
+        {error && <p role="alert">{error}</p>}
+        <button disabled={busy} onClick={() => retry(n=>n+1)}>{busy ? 'Проверяем…' : 'Повторить'}</button>
+        <button disabled={busy} onClick={signOut}>Сменить пользователя</button>
+      </section> : <form onSubmit={handleSubmit} aria-busy={busy}>
         <label>Логин<input name="login" autoComplete="username" required /></label>
         <label>Пароль<input name="password" type="password" autoComplete="current-password" required /></label>
         {error && <p role="alert">{error}</p>}
         <button className="primary" disabled={busy}>{busy ? 'Проверяем…' : 'Войти'}</button>
-      </form></section></main>
+      </form>}</section></main>
 }

@@ -734,6 +734,9 @@ dialog::backdrop {
 .payment-table th:nth-child(4) { width: 14%; }
 .payment-table form button { width: 100%; }
 .reminder-page { display: grid; grid-template-columns: minmax(0,2fr) minmax(220px,1fr); align-items: start; gap: 20px; }
+.reminder-column { display:grid; min-width:0; gap:20px; }
+.reminder-column .task-compose { grid-template-columns: minmax(0,1fr); }
+.reminder-column .task-list li { flex-wrap:wrap; }
 .reminder-page section { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: clamp(16px,2.4vw,32px); }
 .reminder-page p { color: var(--soft); }
 .reminder-page h2 { margin-bottom: 6px; }

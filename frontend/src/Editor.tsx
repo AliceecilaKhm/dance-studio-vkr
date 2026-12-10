@@ -68,7 +68,8 @@ export default function Editor({
     const form = new FormData(event.currentTarget)
     const body: Record<string, unknown> = extraData?.(form) ?? {}
     for (const f of fields) {
-      const raw = String(form.get(f.name) ?? '').trim()
+      const input = String(form.get(f.name) ?? '')
+      const raw = f.type === 'password' ? input : input.trim()
       if (!f.optional && !raw) {
         setError('Заполните поле «' + f.label + '».')
         return

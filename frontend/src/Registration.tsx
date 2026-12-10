@@ -36,7 +36,7 @@ export default function Registration({ accountId, token, back }: {
     const password = String(fields.get('password') ?? '')
     const login = progress?.login ?? text('login')
     const profile = { lastName: text('lastName'), firstName: text('firstName'),
-      middleName: text('middleName') || undefined, phone: text('phone'), specialization: text('specialization') }
+      birthDate: text('birthDate') || undefined, middleName: text('middleName') || undefined, phone: text('phone'), specialization: text('specialization') }
     setError('')
     if (!progress && password !== fields.get('repeat')) { setError('Пароли не совпадают.'); return }
     if (!progress?.trainerId && choice === 'new' && (!profile.firstName || !profile.lastName || !profile.specialization)) {
@@ -108,6 +108,7 @@ export default function Registration({ accountId, token, back }: {
                 <label>Имя<input name="firstName" required /></label>
               </div>
               <label>Отчество<input name="middleName" /></label>
+              <label>Дата рождения (по желанию)<input type="date" name="birthDate" /></label>
               <label>Телефон<input type="tel" name="phone" required placeholder="+7…" /></label>
               <label>Специализация<input name="specialization" required /></label>
             </>}

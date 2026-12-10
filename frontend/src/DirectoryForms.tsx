@@ -138,6 +138,7 @@ export function TrainerForm({
         path={'/trainers/' + trainer.id}
         fields={[
           ...names(trainer),
+          { name: 'birthDate', label: 'Дата рождения', type: 'date', optional: true, value: trainer.birthDate?.slice(0, 10) },
           {
             name: 'phone',
             label: 'Телефон',
@@ -188,6 +189,7 @@ export function TrainerCard({
     <Modal title={fullName(trainer)} close={close}>
       <p>
         {trainer.specialization} · {trainer.phone}
+        {trainer.birthDate && <> · Дата рождения: {trainer.birthDate.slice(0, 10).split('-').reverse().join('.')}</>}
       </p>
       <h3>Группы преподавателя</h3>
       {!trainer.groups.length && <p>Группы ещё не назначены.</p>}

@@ -61,12 +61,32 @@ export function TeacherDebts({token}: {token:string}) {
 export function Birthdays({token,accountId}: {token:string;accountId:number}) {
   const children = useList<Student>('/children',token)
   const trainers = useList<Trainer>('/trainers',token)
-  const [,refresh] = useState(0)
+  const [importing, setImporting] = useState(false)
+  const [importError, setImportError] = useState('')
   const today = new Date(studioDate()+'T00:00:00Z')
   const key = (id:number) => 'studio.staffBirthday.'+accountId+'.'+id
+  const localDates = trainers.items.flatMap(trainer => {
+    const birthDate = localStorage.getItem(key(trainer.id))
+    return !trainer.birthDate && birthDate ? [{ trainer, birthDate }] : []
+  })
+  async function importDates() {
+    setImporting(true)
+    setImportError('')
+    try {
+      for (const {trainer, birthDate} of localDates) {
+        await api('/trainers/'+trainer.id, token, {method: 'PATCH', body: JSON.stringify({birthDate})})
+        localStorage.removeItem(key(trainer.id))
+      }
+    } catch (error) {
+      setImportError(error instanceof Error ? error.message : 'Не удалось перенести даты')
+    } finally {
+      trainers.refresh()
+      setImporting(false)
+    }
+  }
   const people = [
     ...children.items.filter(p=>p.status==='ACTIVE').map(p=>({name:fullName(p), birth:p.birthDate,role:'Ученик',id:p.id})),
-    ...trainers.items.map(p=>({name:fullName(p),birth:localStorage.getItem(key(p.id)),role:'Преподаватель',id:p.id})),
+    ...trainers.items.map(p=>({name:fullName(p),birth:p.birthDate,role:'Преподаватель',id:p.id})),
   ]
   const upcoming = people.flatMap(p=>{
     if (!p.birth) return []
@@ -78,8 +98,7 @@ export function Birthdays({token,accountId}: {token:string;accountId:number}) {
   return <section><h2>Дни рождения на ближайшие 30 дней</h2>
     {children.status || trainers.status || (upcoming.length ? <ul className="bill-history">{upcoming.map(p=>
       <li key={p.role+p.id}><strong>{dateLabel(p.next.toISOString())} · {p.name}</strong><small>{p.role}</small></li>)}</ul> : <p>В ближайшие 30 дней дней рождения нет.</p>)}
-    <details><summary>Даты рождения преподавателей</summary><p>Даты сохраняются в этом браузере.</p>
-      {trainers.items.map(p=><LocalField key={p.id} storageKey={key(p.id)} label={fullName(p)} date changed={()=>refresh(n=>n+1)} />)}
-    </details>
+    {!!localDates.length && <button disabled={importing} onClick={importDates}>Перенести даты из этого браузера в карточки ({localDates.length})</button>}
+    {importError && <p role="alert">{importError}</p>}
   </section>
 }

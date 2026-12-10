@@ -22,7 +22,7 @@ export type Group = {
   status: string
   children: Student[]
 }
-export type Trainer = Person & { specialization: string; phone: string }
+export type Trainer = Person & { specialization: string; phone: string; birthDate?: string | null }
 export const fullName = (p: Person) =>
   [p.lastName, p.firstName, p.middleName].filter(Boolean).join(' ')
 export function useList<T>(path: string, token: string) {

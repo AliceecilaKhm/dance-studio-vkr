@@ -91,6 +91,28 @@ async function run() {
       request(app.getHttpServer())
         [method](route)
         .set('Authorization', 'Bearer ' + jwt.sign({ sub: user.id }));
+    const pupil = { groupId: group.id, firstName: 'Ирина', lastName: 'Тестовая', status: 'INACTIVE' };
+    const contact = { firstName: 'Ольга', lastName: 'Тестовая', phone: '+70000000000', email: 'parent@example.org' };
+    const addChild = body => call(admin, 'post', '/children').send(body);
+    await addChild(pupil).expect(400);
+    await addChild({...pupil, parents: [{...contact, email: 'invalid'}]}).expect(400);
+    await addChild({...pupil, parents: [contact], parentIds: [2147483647]}).expect(404);
+    assert.equal(await db.parent.count(), 0);
+    const firstChild = (await addChild({...pupil, parents: [contact, {...contact, firstName:'Иван', messenger:'Telegram'}]}).expect(201)).body;
+    const contacts = (await call(admin,'get','/children/'+firstChild.id+'/parents').expect(200)).body;
+    assert.equal(contacts.length, 2);
+    const shared = contacts.find(p => p.firstName === 'Ольга');
+    assert.equal(shared.messenger, null);
+    await db.parent.update({where:{id:shared.id},data:{phone:'+7 (999) 111-22-33',middleName:'Петровна'}});
+    const familySearch = '/children?' + new URLSearchParams({parentName:'петровна тестовая',parentPhone:'11122'});
+    assert.deepEqual((await call(admin,'get',familySearch).expect(200)).body.map(p=>p.id),[firstChild.id]);
+    await call(admin,'patch','/children/'+firstChild.id).send({phone:'+79000000000'}).expect(200);
+    assert.equal((await call(admin,'get','/children/'+firstChild.id)).body.phone,'+79000000000');
+    await db.parent.update({where:{id:shared.id},data:{phone:shared.phone,middleName:null}});
+    const sibling = (await addChild({...pupil, firstName:'Мария', parentIds:[shared.id]}).expect(201)).body;
+    assert.deepEqual((await call(teacher,'get','/children/'+sibling.id+'/parents').expect(200)).body,[shared]);
+    assert.deepEqual((await call(admin,'get','/children/'+student.id+'/parents').expect(200)).body,[]);
+    await call(teacher,'get','/children/parents').expect(403);
     const tariff = {
       name: 'Monthly',
       type: 'MONTHLY_GROUP',
@@ -285,6 +307,10 @@ async function run() {
     const baseSlot = {groupId:group.id,trainerId:trainer.id,weekday:'MONDAY',
       startTime:'08:15',endTime:'09:15',startsOn:'2025-03-10'};
     await call(admin,'post','/schedules').send(baseSlot).expect(400);
+    await call(admin,'post','/schedules').send({...baseSlot,startTime:'07:59',roomId:small.id}).expect(400);
+    await call(admin,'post','/schedules').send({...baseSlot,endTime:'23:01',roomId:small.id}).expect(400);
+    const edge = (await call(admin,'post','/schedules').send({...baseSlot,startTime:'08:00',endTime:'23:00',roomId:small.id}).expect(201)).body;
+    await call(admin,'delete','/schedules/'+edge.id).expect(204);
     const slot = (await call(admin,'post','/schedules').send({...baseSlot,roomId:small.id}).expect(201)).body;
     const schedule = '/schedules/'+slot.id+'/occurrences/';
     await call(teacher,'get',schedule+'2025-03-03').expect(404);
@@ -302,7 +328,8 @@ async function run() {
     const secondSlot = (await call(admin, 'post', '/schedules').send({...parallel, roomId:small.id}).expect(201)).body;
     const oneDay = schedule+'2030-03-11';
     const otherDay = '/schedules/'+secondSlot.id+'/occurrences/2030-03-11';
-    await call(teacher, 'patch', oneDay).send({roomId:small.id}).expect(409);
+    const occupied = await call(teacher, 'patch', oneDay).send({roomId:small.id}).expect(409);
+    assert.match(occupied.body.message,/Малый.*08:30.*09:30.*11\.03\.2030/);
     await call(secondTeacher, 'patch', otherDay).send({status:'CANCELLED'}).expect(200);
     await call(teacher, 'patch', oneDay).send({roomId:small.id}).expect(200);
     await call(secondTeacher, 'patch', otherDay).send({status:'PLANNED',roomId:large.id}).expect(200);

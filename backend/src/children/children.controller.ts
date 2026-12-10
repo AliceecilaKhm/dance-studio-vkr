@@ -21,6 +21,17 @@ export class ChildrenController {
     return this.childrenService.findAll(query);
   }
 
+  @Get('parents')
+  @Roles(Role.ADMIN)
+  parentDirectory() {
+    return this.childrenService.parentDirectory();
+  }
+
+  @Get(':id/parents')
+  parents(@Param('id', ParseIntPipe) id: number) {
+    return this.childrenService.parents(id);
+  }
+
   @Get(':id')
   findOne(@Param('id', ParseIntPipe) id: number) {
     return this.childrenService.findOne(id);

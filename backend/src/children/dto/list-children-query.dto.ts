@@ -3,6 +3,8 @@ import { IsEnum, IsInt, IsOptional, Max, Min, IsString } from 'class-validator';
 import { ChildStatus } from '../../generated/prisma/enums';
 
 export class ListChildrenQueryDto {
+  @IsOptional() @IsString() parentName?: string;
+  @IsOptional() @IsString() parentPhone?: string;
   @IsOptional()
   @Type(() => Number)
   @IsInt()

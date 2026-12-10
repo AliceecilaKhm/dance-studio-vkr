@@ -213,7 +213,7 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
         throw new ForbiddenException('Личный тариф принадлежит другому преподавателю');
       if (!tariff.isActive || tariff.type === 'MONTHLY_GROUP')
         throw new BadRequestException(
-          'Выберите действующий совмещённый или индивидуальный тариф',
+          'Выберите действующий дополнительный или индивидуальный тариф',
         );
       const child = await tx.child.findUnique({ where: { id: dto.childId } });
       if (!child) throw new NotFoundException('Ученик не найден');

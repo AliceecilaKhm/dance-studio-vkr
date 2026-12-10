@@ -37,6 +37,15 @@ function presentSchedule(row: Prisma.ScheduleGetPayload<{ include: typeof includ
   };
 }
 
+const roomBooking = { room: { select: { name: true } }, startTime: true, endTime: true } as const;
+function roomConflict(booking: {room: {name: string} | null; startTime: Date; endTime: Date}, when: string) {
+  const clock = (date: Date) => date.toISOString().slice(11,16);
+  return new ConflictException(`Зал «${booking.room?.name}» занят с ${clock(booking.startTime)} до ${clock(booking.endTime)} · ${when}`);
+}
+function localDate(date: Date) {
+  return date.toLocaleDateString('ru-RU', { timeZone: 'UTC' });
+}
+
 function selectedRoom(roomId: number | null | undefined): number {
   if (roomId == null) throw new BadRequestException('Выберите зал для занятия');
   return roomId;
@@ -80,7 +89,7 @@ export class SchedulesService {
     const occupied = new Set(lessons.filter(l => l.scheduleId && l.originalDate)
       .map(l => l.scheduleId + '/' + iso(l.originalDate!)));
     const saved = lessons.filter(l => l.lessonDate >= start && l.lessonDate < end).map(l => ({
-      key: 'lesson-' + l.id, date: iso(l.lessonDate), title: l.group?.name ?? (l.type === 'ONE_TIME' ? 'Совмещённое занятие' : 'Индивидуальное'),
+      key: 'lesson-' + l.id, date: iso(l.lessonDate), title: l.group?.name ?? (l.type === 'ONE_TIME' ? 'Дополнительное занятие' : 'Индивидуальное'),
       roomId: l.roomId, roomName: l.room?.name ?? null,
       scheduleId: l.scheduleId, originalDate: l.originalDate ? iso(l.originalDate) : null, trainerId: l.trainerId,
       trainer: l.trainer.firstName + ' ' + l.trainer.lastName, type: l.type, status: l.type === 'GROUP' ? groupStatus(iso(l.lessonDate),l.endTime.toISOString().slice(11,16),l.status) : l.status,
@@ -247,15 +256,16 @@ export class SchedulesService {
     const saved = await tx.lesson.findFirst({
       where: { ...overlap, lessonDate: date, status: { not: 'CANCELLED' },
         id: lessonId ? { not: lessonId } : undefined },
-      select: { id: true },
+      select: roomBooking,
     });
     const planned = await tx.schedule.findFirst({
       where: { ...overlap, weekday: weekdaysFromSunday[date.getUTCDay()], startsOn: { lte: date },
         id: originalSlotId ? { not: originalSlotId } : undefined,
         lessons: { none: { originalDate: date } } },
-      select: { id: true },
+      select: roomBooking,
     });
-    if (saved || planned) throw new ConflictException('Зал занят в выбранное время ' + date.toISOString().slice(0, 10));
+    const booking = saved ?? planned;
+    if (booking) throw roomConflict(booking, localDate(date));
   }
 
   private async checkExtraTime(tx: Prisma.TransactionClient, trainerId: number, date: Date, start: Date, end: Date, id?: number) {
@@ -472,12 +482,16 @@ export class SchedulesService {
     if (roomId != null) {
       const overlap = { roomId, startTime: { lt: endTime }, endTime: { gt: startTime } };
       const weekly = await tx.schedule.findFirst({
-        where: { ...overlap, weekday, id: id ? { not: id } : undefined }, select: { id: true },
+        where: { ...overlap, weekday, id: id ? { not: id } : undefined }, select: { ...roomBooking, startsOn: true },
       });
-      if (weekly) throw new ConflictException('Зал занят другим постоянным занятием');
+      if (weekly) {
+        const from = new Date(Math.max(+lower, +weekly.startsOn));
+        from.setUTCDate(from.getUTCDate() + (weekdaysFromSunday.indexOf(weekday) - from.getUTCDay() + 7) % 7);
+        throw roomConflict(weekly, 'еженедельно с ' + localDate(from));
+      }
       const datedRooms = await tx.lesson.findMany({
         where: { ...overlap, lessonDate: { gte: lower }, status: { not: 'CANCELLED' } },
-        select: { lessonDate: true },
+        select: { ...roomBooking, lessonDate: true },
       });
       const dates = datedRooms.map(row => row.lessonDate).filter(date => weekdaysFromSunday[date.getUTCDay()] === weekday);
       // A saved occurrence replaces this weekly row on its original date, even after cancellation or a move.
@@ -485,8 +499,8 @@ export class SchedulesService {
         where: { scheduleId: id, originalDate: { in: dates } }, select: { originalDate: true },
       }) : [];
       const replaced = new Set(exceptions.map(row => row.originalDate!.getTime()));
-      const collision = dates.find(date => !replaced.has(date.getTime()));
-      if (collision) throw new ConflictException('Зал занят ' + collision.toISOString().slice(0, 10));
+      const collision = datedRooms.find(row => weekdaysFromSunday[row.lessonDate.getUTCDay()] === weekday && !replaced.has(+row.lessonDate));
+      if (collision) throw roomConflict(collision, localDate(collision.lessonDate));
     }
     const dated = await tx.lesson.findMany({where:{type:{not:'GROUP'},trainerId,status:{not:'CANCELLED'},
       lessonDate:{gte:lower},startTime:{lt:endTime},endTime:{gt:startTime}},select:{lessonDate:true}});

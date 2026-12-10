@@ -51,7 +51,33 @@ model Group {
   @@map("groups")
 }
 
+model Parent {
+  middleName String?
+  id        Int           @id @default(autoincrement())
+  lastName  String
+  firstName String
+  phone     String
+  email     String
+  messenger String?
+  children  ChildParent[]
+
+  @@map("parents")
+}
+
+model ChildParent {
+  childId  Int
+  parentId Int
+  child    Child  @relation(fields: [childId], references: [id], onDelete: Cascade)
+  parent   Parent @relation(fields: [parentId], references: [id], onDelete: Restrict)
+
+  @@id([childId, parentId])
+  @@index([parentId])
+  @@map("child_parents")
+}
+
 model Child {
+  phone String?
+  parents ChildParent[]
   id         Int       @id @default(autoincrement())
   groupId    Int
   lastName   String

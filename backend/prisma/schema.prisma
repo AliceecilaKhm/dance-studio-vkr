@@ -51,6 +51,14 @@ model Group {
   @@map("groups")
 }
 
+model Messenger {
+  id      Int      @id @default(autoincrement())
+  name    String   @db.VarChar(80)
+  parents Parent[]
+
+  @@map("messengers")
+}
+
 model Parent {
   middleName String?
   id        Int           @id @default(autoincrement())
@@ -59,6 +67,8 @@ model Parent {
   phone     String
   email     String
   messenger String?
+  messengerId Int?
+  messengerType Messenger? @relation(fields: [messengerId], references: [id], onDelete: Restrict)
   children  ChildParent[]
 
   @@map("parents")
@@ -98,6 +108,7 @@ model Child {
 }
 
 model Trainer {
+  birthDate      DateTime? @db.Date
   id             Int     @id @default(autoincrement())
   lastName       String
   firstName      String

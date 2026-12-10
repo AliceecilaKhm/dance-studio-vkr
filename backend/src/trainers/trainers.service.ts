@@ -15,6 +15,7 @@ export class TrainersService {
         firstName: createTrainerDto.firstName,
         middleName: createTrainerDto.middleName,
         phone: createTrainerDto.phone,
+        birthDate: createTrainerDto.birthDate ? new Date(createTrainerDto.birthDate) : null,
         specialization: createTrainerDto.specialization,
       },
     });
@@ -81,6 +82,7 @@ export class TrainersService {
       where: { id },
       data: {
         ...updateTrainerDto,
+        birthDate: updateTrainerDto.birthDate ? new Date(updateTrainerDto.birthDate) : updateTrainerDto.birthDate,
       },
     });
   }

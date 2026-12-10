@@ -20,7 +20,7 @@ export class ParentContactDto {
   @Matches(/\S/) firstName!: string;
   @Matches(/\S/) phone!: string;
   @IsEmail() email!: string;
-  @IsOptional() @IsString() messenger?: string;
+  @IsOptional() @IsInt() @Min(1) messengerId?: number;
 }
 
 export class CreateChildDto {

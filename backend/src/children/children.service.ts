@@ -25,12 +25,18 @@ export class ChildrenService {
     const existing = await this.prisma.parent.count({ where: { id: { in: parentIds } } });
     if (existing !== parentIds.length) throw new NotFoundException('Родитель не найден');
 
+    const messengerIds = [...new Set(parents.flatMap(p => p.messengerId == null ? [] : [p.messengerId]))];
+    if (messengerIds.length && await this.prisma.messenger.count({ where: { id: { in: messengerIds } } }) !== messengerIds.length) {
+      throw new NotFoundException('Мессенджер не найден');
+    }
+
     return this.prisma.child.create({
       data: {
         parents: { create: [
           ...parents.map(p => ({ parent: { create: {
             lastName: p.lastName.trim(), firstName: p.firstName.trim(), phone: p.phone.trim(),
-            middleName: p.middleName?.trim() || null, email: p.email.trim(), messenger: p.messenger?.trim() || null,
+            middleName: p.middleName?.trim() || null, email: p.email.trim(),
+            messengerType: p.messengerId == null ? undefined : { connect: { id: p.messengerId } },
           } } })),
           ...parentIds.map(id => ({ parent: { connect: { id } } })),
         ] },
@@ -58,7 +64,7 @@ export class ChildrenService {
 
   async parents(id: number) {
     const child = await this.prisma.child.findUnique({
-      where: { id }, select: { parents: { include: { parent: true }, orderBy: { parentId: 'asc' } } },
+      where: { id }, select: { parents: { include: { parent: { include: { messengerType: true } } }, orderBy: { parentId: 'asc' } } },
     });
     if (!child) throw new NotFoundException('Ученик не найден');
     return child.parents.map(link => link.parent);

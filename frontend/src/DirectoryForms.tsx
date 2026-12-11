@@ -1,4 +1,4 @@
-import { ParentFields, parentPayload } from './Parents'
+import { ParentCard, ParentFields, parentPayload } from './Parents'
 import { childStatus } from './studio-data'
 import { useState } from 'react'
 import { useList, fullName } from './studio-data'
@@ -59,6 +59,7 @@ export function StudentForm({
   student,
   groups,
 }: { student?: Student; groups: Group[] } & Props) {
+  const [family,setFamily] = useState(false)
   return (
     <Modal
       title={student ? 'Редактировать ученика' : 'Новый ученик'}
@@ -115,6 +116,8 @@ export function StudentForm({
       >
         {!student && <ParentFields token={token} />}
       </Editor>
+      {student && <button onClick={()=>setFamily(true)}>Изменить данные родителей</button>}
+      {student && family && <ParentCard editable student={student} token={token} close={()=>setFamily(false)}/> }
     </Modal>
   )
 }
@@ -247,11 +250,12 @@ export function Accounts({ token, viewerId }: { token: string; viewerId:number }
   const [promoting, setPromoting] = useState(false)
   const [roleError, setRoleError] = useState('')
   async function promote(person: Account) {
-    if (!window.confirm('Выдать полные права администратора пользователю ' + person.login + '?')) return
+    const revoke = person.role === 'ADMIN'
+    if (!window.confirm((revoke ? 'Снять права администратора у ' : 'Выдать права администратора пользователю ') + person.login + '?')) return
     setPromoting(true)
     setRoleError('')
     try {
-      await api('/users/' + person.id + '/promote', token, {method:'PATCH'})
+      await api('/users/' + person.id + (revoke ? '/demote' : '/promote'), token, {method:'PATCH'})
       select(null)
       refresh()
     } catch (e) { setRoleError(e instanceof Error ? e.message : 'Не удалось изменить роль') }
@@ -260,17 +264,23 @@ export function Accounts({ token, viewerId }: { token: string; viewerId:number }
   const trainers = useList<Trainer>('/trainers', token)
   const { items, status, refresh } = useList<Account>('/users', token),
     [selected, select] = useState<Account | null>(null)
+  const viewer = items.find(account=>account.id===viewerId)
+  function canManage(target:Account) {
+    if (!viewer) return false
+    if (target.login==='studio_admin') return viewer.id===target.id
+    return viewer.login==='studio_admin' || viewer.trainerId===null || target.role!=='ADMIN' || target.trainerId!==null
+  }
   return (
     <>
       <h2>Учётные записи</h2>
       {roleError && <p role="alert">{roleError}</p>}
       {status || (
-        <ul className="rows">
+        <ul className="rows account-rows">
           {items.map((a) => (
             <li key={a.id}>
               {[a.lastName,a.firstName,a.middleName].filter(Boolean).join(' ') || trainers.items.filter(t=>t.id===a.trainerId).map(fullName).join('')} {a.login} · {a.role === 'ADMIN' ? 'Администратор' : 'Преподаватель'}
               <button onClick={() => {setRoleError('');select(a)}}>Карточка</button>
-              {a.isActive && a.role === 'TRAINER' && <button disabled={promoting} onClick={() => promote(a)}>Выдать права администратора</button>}
+              {canManage(a) && a.trainerId!==null && a.isActive && (a.role === 'TRAINER' || (a.trainerId && a.id !== viewerId)) && <button disabled={promoting} onClick={() => promote(a)}>{a.role === 'ADMIN' ? 'Снять права администратора' : 'Выдать права администратора'}</button>}
             </li>
           ))}
         </ul>
@@ -279,21 +289,21 @@ export function Accounts({ token, viewerId }: { token: string; viewerId:number }
         <Modal title={selected.login} close={() => select(null)}>
           <p>{selected.role === 'ADMIN' ? 'Администратор' : 'Преподаватель'}</p>
           <p>{[selected.lastName,selected.firstName,selected.middleName].filter(Boolean).join(' ')} {selected.phone}</p>
-          {selected.isActive && selected.id !== viewerId && <button disabled={promoting} onClick={async ()=>{
-            if (!window.confirm('Отключить вход для ' + selected.login + '?')) return
+          {canManage(selected) && selected.id !== viewerId && <button disabled={promoting} onClick={async ()=>{
+            if (!window.confirm((selected.isActive ? 'Отключить вход для ' : 'Восстановить вход для ') + selected.login + '?')) return
             setPromoting(true)
-            try {await api('/users/'+selected.id+'/disable',token,{method:'PATCH'});select(null);refresh()}
+            try {await api('/users/'+selected.id+(selected.isActive?'/disable':'/enable'),token,{method:'PATCH'});select(null);refresh()}
             catch(e){setRoleError(e instanceof Error ? e.message : 'Не удалось отключить запись')}
             finally{setPromoting(false)}
-          }}>Отключить учётную запись</button>}
+          }}>{selected.isActive ? 'Отключить учётную запись' : 'Восстановить доступ'}</button>}
           <p>{selected.isActive ? 'Активен' : 'Отключён'}</p>
           <p>
             Дата регистрации:{' '}
             {new Date(selected.createdAt).toLocaleDateString('ru-RU')}
           </p>
-          {selected.isActive && selected.role === 'TRAINER' && <button disabled={promoting} onClick={() => promote(selected)}>Выдать права администратора</button>}
+          {canManage(selected) && selected.trainerId!==null && selected.isActive && (selected.role === 'TRAINER' || (selected.trainerId != null && selected.id !== viewerId)) && <button disabled={promoting} onClick={() => promote(selected)}>{selected.role === 'ADMIN' ? 'Снять права администратора' : 'Выдать права администратора'}</button>}
           {roleError && <p role="alert">{roleError}</p>}
-          {selected.role === 'TRAINER' && (trainers.status || <Editor
+          {canManage(selected) && selected.role === 'TRAINER' && (trainers.status || <Editor
             token={token}
             method="PATCH"
             path={`/users/${selected.id}`}

@@ -24,7 +24,7 @@ export type Tariff = {
 }
 export type Plan = {
   id: number
-  child: Person & {status: string}
+  child: Person & {status: string;groupId:number}
   completedLessons: number
   remainingLessons: number | null
   availableToBook: number | null

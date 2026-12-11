@@ -299,7 +299,7 @@ export function SubscriptionForm({
       <label>
         Начало действия
         <input
-          type="date"
+          type="date" min="1900-01-01" max="9999-12-31"
           required
           value={start}
           onChange={(e) => setStart(e.target.value)}
@@ -309,7 +309,7 @@ export function SubscriptionForm({
         (tariff.type === 'INDIVIDUAL' && !tariff.durationDays ? (
           <label>
             Окончание действия
-            <input type="date" min={start} name="endDate" required />
+            <input type="date" max="9999-12-31" min={start || "1900-01-01"} name="endDate" required />
           </label>
         ) : (
           <small>Срок в днях по тарифу · {tariff.durationDays ?? 1}</small>

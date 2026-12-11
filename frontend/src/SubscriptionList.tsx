@@ -132,6 +132,8 @@ export function PlanList({
   accountId: number
   group?: Group
 }) {
+  const groups = useList<Group>('/groups',token)
+  const [groupId,setGroupId] = useState('')
   const list = useList<Plan>(path, token)
   const [kind, setKind] = useState('')
   const [tariff, setTariff] = useState('')
@@ -139,7 +141,7 @@ export function PlanList({
   const [student, setStudent] = useState('')
   const [unpaid, setUnpaid] = useState(false)
   const tariffs = new Map(list.items.filter(p => !kind || p.tariff.type === kind).map(p => [String(p.tariff.id), p.tariff.name]))
-  const visible = list.items.filter(p => (!kind || p.tariff.type === kind) &&
+  const visible = list.items.filter(p => (!groupId || String(p.child.groupId)===groupId) && (!kind || p.tariff.type === kind) &&
     (!tariff || String(p.tariff.id) === tariff) && (!status || p.status === status) &&
     fullName(p.child).toLocaleLowerCase().includes(student.trim().toLocaleLowerCase()) &&
     (!unpaid || Number(p.balance) > 0))
@@ -180,6 +182,7 @@ export function PlanList({
           <option value="">Все тарифы</option>{Array.from(tariffs, ([id,name])=><option key={id} value={id}>{name}</option>)}
         </select></label>
         {!group && <>
+          <label>Группа ученика<select value={groupId} onChange={e=>setGroupId(e.target.value)}><option value="">Все группы</option>{groups.items.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
           <label>Ученик<input type="search" value={student} onChange={e=>setStudent(e.target.value)} /></label>
           <label>Статус<select value={status} onChange={e=>setStatus(e.target.value)}>
             <option value="">Все статусы</option>{Object.entries(statuses).map(([k,v])=><option key={k} value={k}>{v}</option>)}
@@ -329,7 +332,7 @@ export function GroupBilling({
       <label className="bill-month">
         Месяц абонемента
         <input
-          type="month"
+          type="month" min="1900-01" max="9999-12"
           value={month}
           onChange={(e) => setMonth(e.target.value)}
         />
@@ -403,7 +406,7 @@ export function DebtList({ token }: { token: string }) {
         <label>
           Месяц начала абонемента
           <input
-            type="month"
+            type="month" min="1900-01" max="9999-12"
             value={month}
             onChange={(e) => setMonth(e.target.value)}
           />

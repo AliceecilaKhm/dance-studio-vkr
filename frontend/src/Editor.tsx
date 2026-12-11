@@ -1,3 +1,4 @@
+import { phoneHint, nameHint, personPattern, phonePattern, todayInStudio } from './form-limits'
 import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { api } from './studio-api'
@@ -125,8 +126,11 @@ export default function Editor({
                 name={f.name}
                 type={f.type ?? 'text'}
                 required={!f.optional}
-                min={f.type === 'time' ? '08:00' : undefined}
-                max={f.type === 'time' ? (f.name === 'startTime' ? '22:59' : '23:00') : undefined}
+                placeholder={f.type === 'tel' ? '+79991234567' : undefined}
+                title={f.type === 'tel' ? phoneHint : f.name.endsWith('Name') ? nameHint : undefined}
+                pattern={f.type === 'tel' ? phonePattern : ['firstName','lastName','middleName'].includes(f.name) ? personPattern : undefined}
+                min={f.type === 'date' ? (f.name === 'birthDate' ? '1901-01-01':'1900-01-01') : f.name === 'heightCm' ? 1 : f.name === 'shoeSize' ? 0.01 : f.type === 'time' ? '08:00' : undefined}
+                max={f.type === 'date' ? (f.name === 'birthDate' ? todayInStudio() : '9999-12-31') : f.type === 'time' ? (f.name === 'startTime' ? '22:59' : '23:00') : undefined}
                 step={f.step}
                 defaultValue={f.value ?? ''}
               />

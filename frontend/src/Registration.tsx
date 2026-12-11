@@ -1,3 +1,4 @@
+import { nameHint, personPattern, phoneHint, phonePattern, todayInStudio } from './form-limits'
 import { useState, type FormEvent } from 'react'
 import { api, ApiError } from './studio-api'
 import { fullName, useList, type Trainer } from './studio-data'
@@ -5,8 +6,8 @@ import { fullName, useList, type Trainer } from './studio-data'
 type Account = { id: number; trainerId: number | null }
 type Progress = { userId: number; login: string; trainerId?: number; checkCards?: boolean }
 
-export default function Registration({ accountId, token, back }: {
-  accountId: number; token: string; back: () => void
+export default function Registration({ canCreateAdmin, accountId, token, back }: {
+  canCreateAdmin:boolean; accountId: number; token: string; back: () => void
 }) {
   const storageKey = 'studio.teacherRegistration.' + accountId
   const [progress, setProgress] = useState<Progress | null>(() => {
@@ -54,10 +55,15 @@ export default function Registration({ accountId, token, back }: {
         setCreated(login)
         return
       }
+      if (!current && choice === 'new') {
+        await api('/users/trainers', token, {method:'POST',body:JSON.stringify({login,password,...profile})})
+        setCreated(login)
+        return
+      }
       if (!current) {
-        const user = await api<Account>('/users', token, {method: 'POST', body: JSON.stringify({login, password})})
-        current = { userId: user.id, login }
-        remember(current)
+        await api('/users/link-trainer',token,{method:'POST',body:JSON.stringify({login,password,trainerId:Number(choice)})})
+        setCreated(login)
+        return
       }
       if (!current.trainerId) {
         let trainerId: number
@@ -105,7 +111,7 @@ export default function Registration({ accountId, token, back }: {
         <fieldset className="edit-fields" disabled={busy}>
           <legend>Тип пользователя</legend>
           <label>Создать карточку<select value={kind} disabled={!!progress} onChange={e=>{setKind(e.target.value); setError('')}}>
-            <option value="TRAINER">Карточка преподавателя</option><option value="ADMIN">Карточка администратора</option>
+            <option value="TRAINER">Карточка преподавателя</option>{canCreateAdmin && <option value="ADMIN">Карточка администратора</option>}
           </select></label>
           {progress?.trainerId ? <p>Карточка выбрана. Осталось подтвердить привязку к логину.</p> : <>
             {progress?.checkCards && <p>Проверь список: если карточка уже появилась, выбери её для продолжения.</p>}
@@ -117,12 +123,12 @@ export default function Registration({ accountId, token, back }: {
             </select></label>}
             {(admin || choice === 'new') && <>
               <div className="pair">
-                <label>Фамилия<input name="lastName" required /></label>
-                <label>Имя<input name="firstName" required /></label>
+                <label>Фамилия<input pattern={personPattern} title={nameHint} name="lastName" required /></label>
+                <label>Имя<input pattern={personPattern} title={nameHint} name="firstName" required /></label>
               </div>
-              <label>Отчество<input name="middleName" /></label>
-              {!admin && <label>Дата рождения (по желанию)<input type="date" name="birthDate" /></label>}
-              <label>Телефон<input type="tel" name="phone" required placeholder="+7…" /></label>
+              <label>Отчество<input pattern={personPattern} title={nameHint} name="middleName" /></label>
+              {!admin && <label>Дата рождения (по желанию)<input type="date" min="1901-01-01" max={todayInStudio()} name="birthDate" /></label>}
+              <label>Телефон (+79991234567)<input type="tel" pattern={phonePattern} title="Российский номер, например +79991234567" name="phone" required placeholder="+79991234567" aria-label={phoneHint} /></label>
               {!admin && <label>Специализация<input name="specialization" required /></label>}
             </>}
             {listStatus && <small role="status">{listStatus}</small>}
@@ -131,7 +137,7 @@ export default function Registration({ accountId, token, back }: {
         <fieldset className="edit-fields" disabled={busy}>
           <legend>Данные для входа</legend>
           {progress ? <p>Логин {progress.login} уже создан.</p> : <>
-            <label>Логин<input name="login" pattern="\S+" required autoComplete="off" /></label>
+            <label>Логин<input name="login" pattern="(?=.*[A-Za-z])\S+" title="Без пробелов, минимум одна английская буква" required autoComplete="off" /></label>
             <label>Пароль<input name="password" type="password" required minLength={8} maxLength={128}
               pattern=".*[0-9].*" autoComplete="new-password" aria-describedby="password-help" /></label>
             <small id="password-help">От 8 до 128 символов, минимум одна цифра.</small>

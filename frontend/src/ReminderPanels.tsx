@@ -26,7 +26,7 @@ function LessonPlan({occurrence, token}: {occurrence:string; token:string}) {
     catch {setMessage('Не удалось сохранить план. Повторите сохранение.')}
     finally {setBusy(false)}
   }
-  return <div><label>План урока<textarea value={value} disabled={busy || !loaded} onChange={e=>{setValue(e.target.value);setMessage('Есть несохранённые изменения')}} /></label>
+  return <div className="lesson-plan"><label>План урока<textarea value={value} disabled={busy || !loaded} onChange={e=>{setValue(e.target.value);setMessage('Есть несохранённые изменения')}} /></label>
     {loaded ? <button disabled={busy} onClick={save}>Сохранить план</button> : !busy && <button onClick={()=>setRetry(n=>n+1)}>Повторить загрузку</button>}
     {message && <small role="status">{message}</small>}</div>
 }

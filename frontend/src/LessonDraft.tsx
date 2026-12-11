@@ -54,7 +54,7 @@ export function ExtraForm({ type, date, hour, token, saved, existing }: Omit<Pro
   const lastDay = day ? new Date(Date.parse(day+'T00:00:00Z') + 365*86400000).toISOString().slice(0,10) : undefined
   const clock = (h: number) => String(h).padStart(2,'0') + ':00'
   return <form onSubmit={submit}><fieldset disabled={busy} className="edit-fields">
-    <label>Дата занятия<input type="date" required value={day} onChange={e=>{setDay(e.target.value); if (!existing) setIds([])}}/></label>
+    <label>Дата занятия<input type="date" min="1900-01-01" max="9999-12-31" required value={day} onChange={e=>{setDay(e.target.value); if (!existing) setIds([])}}/></label>
     <div className="pair"><label>Начало<input name="startTime" min="08:00" max="22:59" required type="time" defaultValue={existing?.startTime ?? clock(hour)}/></label>
     <label>Окончание<input name="endTime" min="08:00" max="23:00" required type="time" defaultValue={existing?.endTime ?? (hour === 23 ? '23:59' : clock(hour+1))}/></label></div>
     {rooms.status ? <p role="status">{rooms.status}</p> : <label>Зал<select required name="roomId" defaultValue={existing?.roomId ?? ''}>

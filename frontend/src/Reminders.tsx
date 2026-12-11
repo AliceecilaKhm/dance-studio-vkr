@@ -113,7 +113,7 @@ export default function Reminders({ accountId, token, admin, trainerId }: { acco
       <p className="local-note">Задачи доступны под вашим логином на всех устройствах.</p>
       <form className="task-compose" onSubmit={add}>
         <label>{editing ? 'Изменить задачу' : 'Задача'}<input ref={titleField} value={editing ? editTitle : title} required disabled={busy} placeholder="Написать родителям ученика" onChange={e => (editing ? setEditTitle : setTitle)(e.target.value)} /></label>
-        <label>Срок, если нужен<input type="date" value={editing ? editDue : due} disabled={busy} onChange={e => (editing ? setEditDue : setDue)(e.target.value)} /></label>
+        <label>Срок, если нужен<input type="date" min="1900-01-01" max="9999-12-31" value={editing ? editDue : due} disabled={busy} onChange={e => (editing ? setEditDue : setDue)(e.target.value)} /></label>
         <button className="primary" disabled={!ready || busy || !(editing ? editTitle : title).trim()}>{editing ? 'Сохранить изменения' : 'Добавить задачу'}</button>
         {editing && <button type="button" disabled={busy} onClick={()=>setEditing(null)}>Отмена</button>}
       </form>

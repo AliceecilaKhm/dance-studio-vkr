@@ -3,7 +3,7 @@ import { useList, type Trainer } from './studio-data'
 import type { CSSProperties } from 'react'
 import {attendancePath, ownedLessons} from './lesson-access'
 import LessonCard from './LessonCard'
-import {WeeklySettings} from './ScheduleTools'
+import {Rooms,WeeklySettings} from './ScheduleTools'
 import LessonDraft from './LessonDraft'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api } from './studio-api'
@@ -80,6 +80,7 @@ export default function Calendar({token,admin,viewerTrainerId}: {token: string; 
     const timer = window.setTimeout(()=>retry(v=>v+1),delay)
     return ()=>window.clearTimeout(timer)
   },[data])
+  const [roomsOpen,setRoomsOpen]=useState(false)
   const [settings,setSettings]=useState(false)
   const [detail, setDetail] = useState<Entry | null>(null)
   const [draft,setDraft] = useState<{date:string;hour:number}|null>(null)
@@ -196,9 +197,10 @@ export default function Calendar({token,admin,viewerTrainerId}: {token: string; 
     </select>
     {!admin && <button aria-pressed={mine} onClick={()=>{setTeacher('');setMine(!mine)}}>Мои занятия</button>}
     <button onClick={() => setDraft({date: days.some(day => dateKey(day) === dateKey(today)) ? dateKey(today) : week, hour: 9})}>Добавить занятие</button>
-    {admin&&<button onClick={()=>setSettings(true)}>Изменить постоянное расписание</button>}</div>
+    {admin&&<button onClick={()=>setSettings(true)}>Изменить постоянное расписание</button>}{admin&&<button onClick={()=>setRoomsOpen(true)}>Залы студии</button>}</div>
     </div>
     {mine && current && !current.error && <small role="status">{matching ? (matching.size ? "" : "Нет доступных занятий. Проверьте с администратором привязку логина к карточке преподавателя и назначение на занятие.") : access?.source===current && access?.error ? access.error : "Проверяем занятия…"}</small>}
+    {roomsOpen&&<Rooms token={token} close={()=>setRoomsOpen(false)}/>}
     {settings&&<WeeklySettings token={token} close={()=>setSettings(false)} changed={()=>retry(v=>v+1)}/>}
     {!current ? <p role="status">Загрузка расписания…</p> : current.error ?
       <p role="alert">{current.error} <button onClick={()=>retry(revision+1)}>Повторить</button></p> :

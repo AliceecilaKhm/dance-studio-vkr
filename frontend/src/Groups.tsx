@@ -9,7 +9,7 @@ import { useState } from 'react'
 import { childStatus, fullName, useList } from './studio-data'
 import type { Group, Student, Trainer } from './studio-data'
 
-import { ParentCard } from './Parents'
+import { MessengerDirectory, ParentCard } from './Parents'
 import { GroupBilling } from './SubscriptionList'
 function StudentCard({
   student,
@@ -93,7 +93,7 @@ function StudentRows({
           </li>
         ))}
       </ul>
-      {family && <ParentCard token={token} student={family} close={() => setFamily(null)} />}
+      {family && <ParentCard editable={!!edit} token={token} student={family} close={() => setFamily(null)} />}
       {selected && (
         <StudentCard
           student={selected}
@@ -109,10 +109,14 @@ export function Students({ token, admin }: { token: string; admin: boolean }) {
   const [search, setSearch] = useState(''),
     [group, setGroup] = useState(''),
     [statusFilter, setFilter] = useState('')
+  const [messenger,setMessenger] = useState('')
+  const directory = useList<{id:number;name:string}>('/messengers',token)
   const [parentName,setParentName] = useState('')
   const [parentPhone,setParentPhone] = useState('')
   const [column,setColumn] = useState<Column | ''>('')
   const params = new URLSearchParams()
+  if (messenger === 'asc' || messenger === 'desc') params.set('messengerOrder',messenger)
+  else if (messenger) params.set('messengerId',messenger)
   if (parentName.trim()) params.set('parentName', parentName.trim())
   if (parentPhone.trim()) params.set('parentPhone', parentPhone.trim())
   if (search.trim()) params.set('search', search.trim())
@@ -122,11 +126,7 @@ export function Students({ token, admin }: { token: string; admin: boolean }) {
   const [editing, setEditing] = useState<Student | 'new' | null>(null)
   return (
     <>
-      <div className="filters">
-        <label>
-          ФИО родителя<input value={parentName} onChange={e=>setParentName(e.target.value)} />
-        </label>
-        <label>Телефон родителя<input type="tel" value={parentPhone} onChange={e=>setParentPhone(e.target.value)} /></label>
+      <div className="student-filters" aria-label="Фильтры по ученикам">
         <label>Показать в списке<select value={column} onChange={e=>setColumn(e.target.value as Column | '')}>
           <option value="">Только основные данные</option>
           {Object.entries(columns).map(([key,label])=><option key={key} value={key}>{label}</option>)}
@@ -164,6 +164,14 @@ export function Students({ token, admin }: { token: string; admin: boolean }) {
             ))}
           </select>
         </label>
+      </div>
+      <div className="student-filters" aria-label="Фильтры по родителям">
+        <label>
+          ФИО родителя<input value={parentName} onChange={e=>setParentName(e.target.value)} />
+        </label>
+        <label>Телефон родителя<input type="tel" value={parentPhone} onChange={e=>setParentPhone(e.target.value)} /></label>
+        <label>Мессенджер родителя<select value={messenger} onChange={e=>setMessenger(e.target.value)}><option value="">Все</option><option value="asc">По названию А–Я</option><option value="desc">По названию Я–А</option>{directory.items.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
+        {admin && <MessengerDirectory token={token} refresh={directory.refresh}/>}
       </div>
       {admin && (
         <button onClick={() => setEditing('new')}>Добавить ученика</button>

@@ -268,7 +268,7 @@ export default function LessonCard({
           </label>
           <label>
             Исходная дата
-            <input required type="date" name="date" defaultValue={entry.date} />
+            <input required type="date" min="1900-01-01" max="9999-12-31" name="date" defaultValue={entry.date} />
           </label>
           <button>Открыть</button>
         </form>

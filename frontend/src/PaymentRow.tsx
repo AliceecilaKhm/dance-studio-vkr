@@ -108,7 +108,7 @@ export default function PaymentRow({
             <input
               {...fields}
               aria-label={'Дата оплаты — ' + name}
-              type="date"
+              type="date" min="1900-01-01" max="9999-12-31"
               name="paymentDate"
               defaultValue={pending?.paymentDate ?? studioDate()}
               required

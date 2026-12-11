@@ -761,3 +761,14 @@ dialog::backdrop {
   padding-inline: 0;
 }
 .event[data-indexed=true][data-show-details=true] :is(b,time,em) { display: none; }
+
+.rows.account-rows li {display:grid;grid-template-columns:minmax(0,1fr) 7rem 18rem;gap:.75rem;align-items:center}
+.lesson-plan > button {margin-top:.65rem}
+@media(max-width:700px){.rows.account-rows li{grid-template-columns:minmax(0,1fr);justify-items:start}}
+
+.student-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:end;gap:14px;margin-bottom:16px}
+.student-filters label,.messenger-directory label{display:grid;gap:6px;min-width:0}
+.student-filters input,.student-filters select{width:100%;min-width:0}
+.messenger-directory{display:grid;gap:14px}.messenger-directory ul{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0}.messenger-directory li{padding:5px 12px;border:1px solid var(--line);border-radius:16px}
+@media(max-width:900px){.student-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:540px){.student-filters{grid-template-columns:minmax(0,1fr)}}

@@ -91,8 +91,6 @@ export function WeeklySettings({
   close: () => void
   changed: () => void
 }) {
-  const rooms = useList<Room>('/rooms', token)
-  const [roomForm, setRoomForm] = useState(false)
   const [weekday,setWeekday]=useState(''),[groupFilter,setGroupFilter]=useState(''),[trainerFilter,setTrainerFilter]=useState('')
   const groupList=useList<Group>('/groups',token), trainerList=useList<Trainer>('/trainers',token)
   const query=new URLSearchParams()
@@ -132,15 +130,7 @@ export function WeeklySettings({
     <Modal title="Постоянное расписание" close={close}>
       {id === null ? (
         <>
-          <details>
-            <summary>Залы студии</summary>
-            {rooms.status || (rooms.items.length
-              ? <ul>{rooms.items.map(room => <li key={room.id}>{room.name}</li>)}</ul>
-              : <p>Пока нет залов.</p>)}
-            {roomForm ? <Editor token={token} path="/rooms" fields={[{name: 'name', label: 'Название зала'}]}
-              saved={() => { rooms.refresh(); setRoomForm(false) }} />
-              : <button onClick={() => setRoomForm(true)}>Добавить зал</button>}
-          </details>
+
 <div className="filters"><label>День недели<select value={weekday} onChange={e=>setWeekday(e.target.value)}><option value="">Все дни</option>{weekdays.map((v,i)=><option key={v} value={v}>{labels[i]}</option>)}</select></label>
 <label>Группа<select value={groupFilter} onChange={e=>setGroupFilter(e.target.value)}><option value="">Все группы</option>{groupList.items.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
 <label>Преподаватель<select value={trainerFilter} onChange={e=>setTrainerFilter(e.target.value)}><option value="">Все преподаватели</option>{trainerList.items.map(t=><option key={t.id} value={t.id}>{fullName(t)}</option>)}</select></label></div>
@@ -168,4 +158,18 @@ export function WeeklySettings({
       {error && <p role="alert">{error}</p>}
     </Modal>
   )
+}
+
+export function Rooms({token,close}:{token:string;close:()=>void}) {
+  const rooms = useList<Room>('/rooms', token)
+  const [roomForm, setRoomForm] = useState(false)
+  return <Modal title="Залы студии" close={close}>
+
+            {rooms.status || (rooms.items.length
+              ? <ul>{rooms.items.map(room => <li key={room.id}>{room.name}</li>)}</ul>
+              : <p>Пока нет залов.</p>)}
+            {roomForm ? <Editor token={token} path="/rooms" fields={[{name: 'name', label: 'Название зала'}]}
+              saved={() => { rooms.refresh(); setRoomForm(false) }} />
+              : <button onClick={() => setRoomForm(true)}>Добавить зал</button>}
+          </Modal>
 }

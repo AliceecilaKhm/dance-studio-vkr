@@ -28,6 +28,7 @@ export default function Billing({
     setMessage('')
     try {
       const result = await api<{
+        issuedOn:string
         month: string
         created: number
         groupsWithoutTariff: { name: string }[]
@@ -35,8 +36,8 @@ export default function Billing({
       setMonth(result.month)
       refresh((r) => r + 1)
       setMessage(
-        'Создано за ' +
-          result.month +
+        'Выпуск ' +
+          result.issuedOn.slice(2).split('-').reverse().join('.') +
           ': ' +
           result.created +
           '.' +
@@ -83,7 +84,7 @@ export default function Billing({
             <label>
               Месяц начала
               <input
-                type="month"
+                type="month" min="1900-01" max="9999-12"
                 value={month}
                 onChange={(e) => setMonth(e.target.value)}
               />

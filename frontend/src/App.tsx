@@ -83,7 +83,14 @@ export default function App() {
 
   if (user) {
     const token = sessionStorage.getItem(tokenKey)!
-    return <main className="dashboard">
+    return <main className="dashboard" onInvalidCapture={event=>{
+      const input = event.target
+      if (!(input instanceof HTMLInputElement)) return
+      const v=input.validity
+      if (v.valueMissing) input.setCustomValidity('Заполните это поле.')
+      else if (v.typeMismatch && input.type==='email') input.setCustomValidity('Введите электронную почту, например name@example.ru.')
+      else if (v.patternMismatch) input.setCustomValidity(input.title || (input.type==='password'?'Пароль должен содержать хотя бы одну цифру.':'Проверьте формат значения.'))
+    }} onInputCapture={event=>{if(event.target instanceof HTMLInputElement) event.target.setCustomValidity('')}}>
       <aside className="rail" data-open={expanded}
         onPointerEnter={e=>{if(e.pointerType==='mouse')setExpanded(true)}}
         onPointerLeave={e=>{if(e.pointerType==='mouse'&&!e.currentTarget.querySelector(':focus-visible'))setExpanded(false)}}
@@ -110,7 +117,7 @@ export default function App() {
             <button aria-pressed={staffView==='register'} onClick={()=>setStaffView('register')}>Добавить пользователя</button>
           </nav>}
           {staffView==='list' ? <Trainers admin={user.role==='ADMIN'} token={token}/> : user.role==='ADMIN' &&
-            (staffView==='register' ? <Registration accountId={user.id} token={token} back={()=>setStaffView('list')}/> : <Accounts token={token} viewerId={user.id}/>)}
+            (staffView==='register' ? <Registration canCreateAdmin={user.login==='studio_admin' || user.trainerId===null} accountId={user.id} token={token} back={()=>setStaffView('list')}/> : <Accounts token={token} viewerId={user.id}/>)}
         </>}
       </section></main>
   }

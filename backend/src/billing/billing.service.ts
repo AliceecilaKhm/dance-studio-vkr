@@ -30,7 +30,7 @@ const person = {
   middleName: true,
 } as const;
 const details = {
-  child: { select: {...person, status: true} },
+  child: { select: {...person, groupId:true, status: true} },
   trainer: { select: person },
   tariff: true,
   bookings: {
@@ -92,9 +92,13 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
 
   async onApplicationBootstrap() {
     // Reconcile on startup and at each full hour, including Moscow midnight.
+    let issuedMonth = ''
     const run = async () => {
       try {
-        await this.generateMonth();
+        const month = today().slice(0,7);
+        const issue = !month.endsWith('-07') && issuedMonth !== month;
+        await this.generateMonth(issue);
+        if (issue) issuedMonth = month;
       } catch (error) {
         this.logger.error(
           'Не удалось выпустить месячные абонементы',
@@ -136,11 +140,11 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
       ON CONFLICT ("childId","billingMonth") DO NOTHING`;
   }
 
-  async generateMonth() {
+  async generateMonth(issue = true) {
     const date = today(),
       month = date.slice(0, 7);
     return this.db.$transaction(async (tx) => {
-      const created = await this.issueMonth(tx, month);
+      const created = issue ? await this.issueMonth(tx, month) : 0;
       await tx.$executeRaw`UPDATE lessons SET status='COMPLETED' WHERE type='GROUP' AND status='PLANNED'
         AND ("lessonDate" + "endTime") <= CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Moscow'`;
       await tx.subscription.updateMany({
@@ -155,7 +159,7 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
         },
         select: { id: true, name: true },
       });
-      return { month, created, groupsWithoutTariff };
+      return { month, issuedOn:date, created, groupsWithoutTariff };
     });
   }
 
@@ -176,7 +180,7 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
         const row = await tx.tariff.create({
           data: { ...dto, ...owner, name: dto.name.trim() },
         });
-        if (row.type === 'MONTHLY_GROUP')
+        if (row.type === 'MONTHLY_GROUP' && !today().slice(0,7).endsWith('-07'))
           await this.issueMonth(tx, today().slice(0, 7), row.groupId);
         return row;
       })
@@ -190,7 +194,7 @@ export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
           where: { id, ...trainerScope(actor) },
           data: { ...dto, name: dto.name?.trim() },
         });
-        if (row.type === 'MONTHLY_GROUP' && row.isActive)
+        if (row.type === 'MONTHLY_GROUP' && row.isActive && !today().slice(0,7).endsWith('-07'))
           await this.issueMonth(tx, today().slice(0, 7), row.groupId);
         return row;
       })

@@ -14,7 +14,6 @@ class CreateMessengerDto {
 }
 
 @Controller('messengers')
-@Roles(Role.ADMIN)
 export class MessengersController {
   constructor(private readonly prisma: PrismaService) {}
 
@@ -23,6 +22,7 @@ export class MessengersController {
     return this.prisma.messenger.findMany({ orderBy: { name: 'asc' } });
   }
 
+  @Roles(Role.ADMIN)
   @Post()
   async create(@Body() dto: CreateMessengerDto) {
     try {

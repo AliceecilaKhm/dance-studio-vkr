@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateChildDto } from './dto/create-child.dto';
+import { ParentContactDto, CreateChildDto } from './dto/create-child.dto';
 import { UpdateChildDto } from './dto/update-child.dto';
 import { ListChildrenQueryDto } from './dto/list-children-query.dto';
 import { Prisma } from '../generated/prisma/client';
@@ -58,6 +58,18 @@ export class ChildrenService {
     });
   }
 
+  async updateParent(id:number,dto:Partial<ParentContactDto>) {
+    try {
+      return await this.prisma.parent.update({where:{id},data:{...dto, messenger:dto.messengerId !== undefined ? null : undefined}});
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2025') throw new NotFoundException('Родитель не найден');
+        if (error.code === 'P2003') throw new BadRequestException('Выберите мессенджер из справочника');
+      }
+      throw error;
+    }
+  }
+
   parentDirectory() {
     return this.prisma.parent.findMany({ orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }, { id: 'asc' }] });
   }
@@ -85,17 +97,22 @@ export class ChildrenService {
       SELECT id FROM parents WHERE strpos(regexp_replace(phone, '[^0-9]', '', 'g'), ${digits}) > 0
     ` : [];
     const parentFilter: Prisma.ParentWhereInput = {
+      messengerId: query.messengerId,
       id: phone ? { in: contacts.map(row => row.id) } : undefined,
       AND: parentWords.map(word => {
         const match = { contains: word.replace(/[\\%_]/g, '\\$&'), mode: Prisma.QueryMode.insensitive };
         return { OR: [{ firstName: match }, { lastName: match }, { middleName: match }] };
       }),
     };
-    return this.prisma.child.findMany({
-      where: { groupId: query.groupId, status: query.status, AND: nameConditions,
-        parents: parentWords.length || phone ? { some: { parent: parentFilter } } : undefined },
-      include: { group: true },
+    const where: Prisma.ChildWhereInput = { groupId: query.groupId, status: query.status, AND: nameConditions,
+        parents: parentWords.length || phone || query.messengerId ? { some: { parent: parentFilter } } : undefined };
+    if (!query.messengerOrder) return this.prisma.child.findMany({where, include:{group:true}});
+    const rows = await this.prisma.child.findMany({where, include: { group: true, parents: {select:{parent:{select:{messenger:true,messengerType:{select:{name:true}}}}}} },
     });
+
+    const ranked = rows.map(({parents,...child})=>({child,key:parents.map(p=>p.parent.messengerType?.name ?? p.parent.messenger ?? '').filter(Boolean).sort((a,b)=>a.localeCompare(b,'ru'))[0] ?? ''}));
+    ranked.sort((a,b)=>Number(!a.key)-Number(!b.key) || (query.messengerOrder === 'asc'?1:-1)*a.key.localeCompare(b.key,'ru') || a.child.lastName.localeCompare(b.child.lastName,'ru'));
+    return ranked.map(row=>row.child);
   }
 
   async findOne(id: number) {

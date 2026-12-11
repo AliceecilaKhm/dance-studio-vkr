@@ -1,3 +1,4 @@
+import { CalendarDate } from '../calendar-date';
 import { Type } from 'class-transformer';
 import {
   IsBoolean,
@@ -48,11 +49,11 @@ export class CreateSubscriptionDto {
   @IsInt() @IsPositive() @Max(2147483647) tariffId!: number;
   @optional() @IsInt() @IsPositive() @Max(2147483647) trainerId?: number;
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
-  @IsDateString({ strict: true })
+  @CalendarDate() @IsDateString({ strict: true })
   startDate!: string;
   @optional()
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
-  @IsDateString({ strict: true })
+  @CalendarDate() @IsDateString({ strict: true })
   endDate?: string;
   @optional()
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -76,7 +77,7 @@ export class CreatePaymentDto {
   @Max(maxAmount)
   amount!: number;
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
-  @IsDateString({ strict: true })
+  @CalendarDate() @IsDateString({ strict: true })
   paymentDate!: string;
   @IsEnum(PaymentMethod) method!: PaymentMethod;
   @optional() @IsString() @MaxLength(1000) note?: string;

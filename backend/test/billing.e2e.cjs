@@ -49,6 +49,7 @@ async function run() {
     app = module.createNestApplication();
     app.useGlobalPipes(
       new ValidationPipe({
+        exceptionFactory:require('../dist/validation-errors').validationException,
         whitelist: true,
         forbidNonWhitelisted: true,
         transform: true,
@@ -77,7 +78,7 @@ async function run() {
       },
     });
     const admin = await db.user.create({
-      data: { login: 'test-admin', role: 'ADMIN', passwordHash: 'disabled' },
+      data: { login: 'studio_admin', role: 'ADMIN', passwordHash: 'disabled' },
     });
     const teacher = await db.user.create({
       data: {
@@ -93,6 +94,33 @@ async function run() {
         .set('Authorization', 'Bearer ' + jwt.sign({ sub: user.id }));
     const credentials = {login:'second-admin',password:'ExamplePass84'};
     await call(teacher,'post','/users/admins').send(credentials).expect(403);
+    // Exercise the scheduled callback across Moscow midnight without waiting for the clock.
+    const NativeDate = Date, nativeTimer = global.setTimeout;
+    let instant = '2026-06-30T20:59:59Z', tick;
+    const runs = [];
+    const {BillingService} = require('../dist/billing/billing.service');
+    const scheduler = new BillingService(db);
+    scheduler.generateMonth = async issue => {runs.push(issue)};
+    try {
+      global.Date = class extends NativeDate {
+        constructor(...args){ super(...(args.length ? args : [instant])) }
+        static now(){ return NativeDate.parse(instant) }
+      };
+      global.setTimeout = cb => {tick=cb;return {unref(){}}};
+      await scheduler.onApplicationBootstrap();
+      for (const date of ['2026-06-30T21:00:00Z','2026-07-31T21:00:00Z','2026-07-31T22:00:00Z']) {
+        instant=date; tick(); await Promise.resolve();
+      }
+      assert.deepEqual(runs,[true,false,true,false]);
+    } finally {global.Date=NativeDate;global.setTimeout=nativeTimer}
+    const profileData={login:'atomic-trainer',password:'ExamplePass84',firstName:'Анна',lastName:'Тестовая',phone:'+79991112233',specialization:'Танцы'};
+    await call(admin,'post','/users/trainers').send({...profileData,phone:'привет'}).expect(400);
+    assert.equal(await db.user.count({where:{login:profileData.login}}),0);
+    const atomic=(await call(admin,'post','/users/trainers').send(profileData).expect(201)).body;
+    await call(admin,'patch','/users/'+atomic.id+'/promote').expect(200);
+    await call(admin,'patch','/users/'+atomic.id+'/demote').expect(200);
+    assert.equal((await db.user.findUniqueOrThrow({where:{id:atomic.id}})).trainerId,atomic.trainerId);
+    await call(atomic,'get','/users').expect(403);
     const second = (await call(admin,'post','/users/admins').send({...credentials,firstName:'Анна',lastName:'Тестовая',phone:'+79991112233'}).expect(201)).body;
     assert.equal(second.role,'ADMIN');
     assert.equal(second.phone, '+79991112233');
@@ -100,6 +128,11 @@ async function run() {
     await call(teacher,'patch','/users/'+second.id+'/disable').expect(403);
     await call(admin,'patch','/users/'+second.id+'/disable').expect(200);
     await call(second,'get','/users').expect(401);
+    await call(teacher,'patch','/users/'+second.id+'/enable').expect(403);
+    await call(admin,'patch','/users/'+second.id+'/enable').expect(200);
+    await call(second,'get','/users').expect(200);
+    await call(admin,'post','/users/trainers').send({...profileData,login:'123'}).expect(400);
+    await call(admin,'post','/users/trainers').send({...profileData,login:'new1',firstName:'Анна1'}).expect(400);
     const note = {occurrence:'1/2026-12-10',text:'Отработать прыжок'};
     await call(teacher,'post','/me/tasks/lesson-note/import').send(note).expect(201);
     await call(teacher,'put','/me/tasks/lesson-note').send({...note,text:'Готово'}).expect(200);
@@ -107,10 +140,16 @@ async function run() {
     const notePath='/me/tasks/lesson-note?occurrence='+encodeURIComponent(note.occurrence);
     assert.deepEqual((await call(teacher,'get',notePath).expect(200)).body,{text:'Готово'});
     assert.deepEqual((await call(admin,'get',notePath).expect(200)).body,{text:null});
-    const candidate = (await call(admin,'post','/users').send({...credentials,login:'promote-me'}).expect(201)).body;
+    const candidate = (await call(admin,'post','/users/trainers').send({...profileData,login:'promote-me'}).expect(201)).body;
     await call(teacher,'patch','/users/'+candidate.id+'/promote').expect(403);
     await call(admin,'patch','/users/'+candidate.id+'/promote').expect(200);
     await call(candidate,'get','/users').expect(200);
+    for (const action of ['enable','disable','promote','demote']) {
+      await call(second,'patch','/users/'+admin.id+'/'+action).expect(403);
+      for (const target of [admin,second]) await call(candidate,'patch','/users/'+target.id+'/'+action).expect(403);
+    }
+    await call(candidate,'patch','/users/'+second.id).send({trainerId:trainer.id}).expect(403);
+    await call(candidate,'post','/users/admins').send({...credentials,login:'blocked-admin',firstName:'Анна',lastName:'Тестовая',phone:'+79991112233'}).expect(403);
     const task = {id:'sample-1',title:'Проверить оплату',due:'',done:false,created:Date.now()};
     await call(teacher,'post','/me/tasks').send(task).expect(201);
     await call(admin,'patch','/me/tasks/sample-1').send({done:true}).expect(404);
@@ -131,10 +170,17 @@ async function run() {
     assert.deepEqual((await call(teacher,'get','/me/tasks')).body,[]);
     await call(teacher,'patch',taskPath).send({done:false}).expect(404);
     const pupil = { groupId: group.id, firstName: 'Ирина', lastName: 'Тестовая', status: 'INACTIVE' };
-    const contact = { firstName: 'Ольга', lastName: 'Тестовая', phone: '+70000000000', email: 'parent@example.org' };
+    const contact = { firstName: 'Ольга', lastName: 'Тестовая', phone: '+79991234567', email: 'parent@example.org' };
     const addChild = body => call(admin, 'post', '/children').send(body);
+    for (const invalid of [{heightCm:0},{shoeSize:-1},{phone:'abc'},{birthDate:'1900-12-31'},{birthDate:'9999-12-31'},{birthDate:'2024-02-30'}]) {
+      await addChild({...pupil,...invalid,parents:[contact]}).expect(400);
+    }
+    await addChild({...pupil,parents:[{...contact,phone:'abc'}]}).expect(400);
     await addChild(pupil).expect(400);
-    await addChild({...pupil, parents: [{...contact, email: 'invalid'}]}).expect(400);
+    const invalidEmail = await addChild({...pupil, parents: [{...contact, email: 'invalid'}]}).expect(400);
+    assert.match(invalidEmail.body.message.join(' '),/Родитель 1.*электронную почту/);
+    await addChild({...pupil,lastName:'123',parents:[contact]}).expect(400);
+    await addChild({...pupil,parents:[{...contact,middleName:'3'}]}).expect(400);
     await addChild({...pupil, parents: [contact], parentIds: [2147483647]}).expect(404);
     assert.equal(await db.parent.count(), 0);
     await call(teacher, 'post', '/messengers').send({name: 'Telegram'}).expect(403);
@@ -153,6 +199,9 @@ async function run() {
     assert.equal(contacts.length, 2);
     assert.deepEqual(contacts.find(p => p.firstName === 'Иван').messengerType, messenger);
     const shared = contacts.find(p => p.firstName === 'Ольга');
+    await call(teacher,'patch','/children/parents/'+shared.id).send({email:'teacher@example.org'}).expect(403);
+    await call(admin,'patch','/children/parents/'+shared.id).send({email:'new@example.org'}).expect(200);
+    assert.equal((await db.parent.findUniqueOrThrow({where:{id:shared.id}})).email,'new@example.org');
     assert.equal(shared.messenger, null);
     await db.parent.update({where:{id:shared.id},data:{phone:'+7 (999) 111-22-33',middleName:'Петровна'}});
     const familySearch = '/children?' + new URLSearchParams({parentName:'петровна тестовая',parentPhone:'11122'});
@@ -161,7 +210,7 @@ async function run() {
     assert.equal((await call(admin,'get','/children/'+firstChild.id)).body.phone,'+79000000000');
     await db.parent.update({where:{id:shared.id},data:{phone:shared.phone,middleName:null}});
     const sibling = (await addChild({...pupil, firstName:'Мария', parentIds:[shared.id]}).expect(201)).body;
-    assert.deepEqual((await call(teacher,'get','/children/'+sibling.id+'/parents').expect(200)).body,[shared]);
+    assert.deepEqual((await call(teacher,'get','/children/'+sibling.id+'/parents').expect(200)).body,[{...shared,email:'new@example.org'}]);
     assert.deepEqual((await call(admin,'get','/children/'+student.id+'/parents').expect(200)).body,[]);
     await call(teacher,'get','/children/parents').expect(403);
     const tariff = {

@@ -1,3 +1,4 @@
+import { CalendarDate } from '../calendar-date';
 import { Delete, HttpCode, Put, Query, Body, Controller, Get, NotFoundException, Param, Patch, Post, Req } from '@nestjs/common';
 import { MaxLength, IsBoolean, IsDateString, IsInt, IsString, Matches, Max, Min, ValidateIf } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service';
@@ -16,13 +17,13 @@ class NoteDto extends NoteKey {
 class TaskDto extends CompletionDto {
   @IsString() @Matches(/^[\w-]{1,128}$/) id!: string;
   @IsString() @Matches(/\S/) title!: string;
-  @ValidateIf((_, value) => value !== '') @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({strict:true}) due!: string;
+  @ValidateIf((_, value) => value !== '') @Matches(/^\d{4}-\d{2}-\d{2}$/) @CalendarDate() @IsDateString({strict:true}) due!: string;
   @IsInt() @Min(0) @Max(253402300799999) created!: number;
 }
 
 class EditTaskDto {
   @IsString() @Matches(/\S/) title!: string;
-  @ValidateIf((_, value) => value !== '') @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({strict:true}) due!: string;
+  @ValidateIf((_, value) => value !== '') @Matches(/^\d{4}-\d{2}-\d{2}$/) @CalendarDate() @IsDateString({strict:true}) due!: string;
 }
 
 type Session = { user: { id: number } };

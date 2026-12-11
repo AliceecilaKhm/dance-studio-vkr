@@ -1,5 +1,7 @@
+import { PersonName } from '../../person-name';
+import { CalendarDate } from '../../calendar-date';
 import {
-  ArrayUnique, IsArray, IsEmail, Matches, ValidateNested, IsObject,
+  IsPhoneNumber, IsPositive, ArrayUnique, IsArray, IsEmail, Matches, ValidateNested, IsObject,
   IsDateString,
   IsEnum,
   IsInt,
@@ -15,16 +17,16 @@ import { ChildStatus } from '../../generated/prisma/enums';
 import { Type } from 'class-transformer';
 
 export class ParentContactDto {
-  @IsOptional() @IsString() middleName?: string;
-  @Matches(/\S/) lastName!: string;
-  @Matches(/\S/) firstName!: string;
-  @Matches(/\S/) phone!: string;
-  @IsEmail() email!: string;
+  @IsOptional() @IsString() @PersonName() middleName?: string;
+  @Matches(/\S/) @PersonName() lastName!: string;
+  @Matches(/\S/) @PersonName() firstName!: string;
+  @IsPhoneNumber('RU',{message:'Введите телефон в формате +79991234567'}) phone!: string;
+  @IsEmail({}, {message:'Введите электронную почту родителя, например name@example.ru'}) email!: string;
   @IsOptional() @IsInt() @Min(1) messengerId?: number;
 }
 
 export class CreateChildDto {
-  @IsOptional() @IsString() phone?: string | null;
+  @IsOptional() @IsPhoneNumber('RU',{message:'Введите телефон в формате +79991234567'}) phone?: string | null;
   @ValidateIf((_, value) => value !== undefined)
   @IsArray() @IsObject({ each: true }) @ValidateNested({ each: true }) @Type(() => ParentContactDto)
   parents?: ParentContactDto[];
@@ -38,27 +40,29 @@ export class CreateChildDto {
   groupId!: number;
 
   @IsString()
-  @IsNotEmpty()
-  lastName!: string;
+  @Matches(/\S/)
+  @PersonName() lastName!: string;
 
   @IsString()
-  @IsNotEmpty()
-  firstName!: string;
+  @Matches(/\S/)
+  @PersonName() firstName!: string;
 
   @IsOptional()
   @IsString()
-  middleName?: string | null;
+  @PersonName() middleName?: string | null;
 
   @IsOptional()
-  @IsDateString()
+  @CalendarDate(true) @IsDateString()
   birthDate?: string | null;
 
   @IsOptional()
   @IsInt()
+  @IsPositive({message:'Рост должен быть больше нуля'})
   heightCm?: number | null;
 
   @IsOptional()
   @IsNumber()
+  @IsPositive({message:'Размер обуви должен быть больше нуля'})
   shoeSize?: number | null;
 
   @ValidateIf((_, value) => value !== undefined)

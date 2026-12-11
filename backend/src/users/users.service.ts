@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { PrismaService } from '../prisma/prisma.service';
-import { BadRequestException, NotFoundException, ConflictException } from '@nestjs/common';
+import { ForbiddenException, BadRequestException, NotFoundException, ConflictException } from '@nestjs/common';
 import { Role } from '../generated/prisma/enums';
 import { hash } from 'argon2';
 import { Prisma } from '../generated/prisma/client';
@@ -13,18 +13,42 @@ const publicUser = { firstName:true,lastName:true,middleName:true,phone:true, id
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async promote(id: number) {
-    const user = await this.findOne(id);
-    if (!user.isActive) throw new BadRequestException('Учётная запись отключена');
-    return this.prisma.user.update({where: {id, isActive: true}, data: {role: Role.ADMIN}, select: publicUser});
+  private async manage(id: number, actorId: number, change: (tx: Prisma.TransactionClient, target: {role:Role; trainerId:number|null; isActive:boolean}) => Promise<unknown>) {
+    return this.prisma.$transaction(async tx => {
+      await tx.$executeRawUnsafe('LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE');
+      const actor = await tx.user.findUnique({where:{id:actorId}});
+      const target = await tx.user.findUnique({where:{id}});
+      if (!actor?.isActive || actor.role !== Role.ADMIN) throw new ForbiddenException('Требуются права администратора');
+      if (!target) throw new NotFoundException('Пользователь не найден');
+      if (target.login === 'studio_admin' && actor.id !== id)
+        throw new ForbiddenException('Учётная запись главного администратора защищена');
+      if (actor.login !== 'studio_admin' && actor.trainerId !== null && target.role === Role.ADMIN && target.trainerId === null)
+        throw new ForbiddenException('Преподаватель не может менять учётную запись администратора');
+      return change(tx,target);
+    });
   }
 
-  async create(createUserDto: CreateUserDto, role: Role = Role.TRAINER, profile: {firstName?:string;lastName?:string;middleName?:string;phone?:string} = {}) {
+  demote(id:number, actor:number) {
+    return this.manage(id,actor,async (tx,target)=>{
+      if (actor===id || target.role!==Role.ADMIN || target.trainerId===null) throw new BadRequestException('Снять права можно у другого преподавателя');
+      return tx.user.update({where:{id},data:{role:Role.TRAINER},select:publicUser});
+    });
+  }
+
+  promote(id:number, actor:number) {
+    return this.manage(id,actor,async (tx,target)=>{
+      if (!target.isActive || target.trainerId===null) throw new BadRequestException('Выберите активного преподавателя с привязанной карточкой');
+      return tx.user.update({where:{id},data:{role:Role.ADMIN},select:publicUser});
+    });
+  }
+
+  async create(createUserDto: CreateUserDto, role: Role = Role.TRAINER, profile: {firstName?:string;lastName?:string;middleName?:string;phone?:string} = {}, trainer?: Prisma.TrainerCreateWithoutUserInput, existingTrainerId?:number) {
     const passwordHash = await hash(createUserDto.password);
     try {
       return await this.prisma.user.create({
         data: {
           ...profile,
+          trainer: trainer ? {create:trainer} : existingTrainerId ? {connect:{id:existingTrainerId,user:null}} : undefined,
           role,
           login: createUserDto.login,
           passwordHash: passwordHash,
@@ -32,6 +56,7 @@ export class UsersService {
         select: publicUser,
       });
     } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') throw new ConflictException('Карточка недоступна для привязки');
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
@@ -79,14 +104,14 @@ export class UsersService {
   return user
   }
 
-  async update(id: number, { trainerId }: UpdateUserDto) {
-    const user = await this.findOne(id);
+  async update(id: number, { trainerId }: UpdateUserDto, actor:number) {
+    return this.manage(id,actor,async (tx,user)=>{
     if (user.role !== 'TRAINER') {
       throw new BadRequestException('Карточку можно привязать только к логину преподавателя');
     }
 
     try {
-      return await this.prisma.user.update({
+      return await tx.user.update({
         where: { id, role: 'TRAINER' },
         data: { trainerId },
         select: publicUser,
@@ -99,17 +124,15 @@ export class UsersService {
       }
       throw error;
     }
+    });
   }
 
-  async disable(id: number, actorId: number) {
-    if (actorId === id) throw new BadRequestException('Нельзя отключить свою учётную запись');
-    return this.prisma.$transaction(async tx => {
-      await tx.$executeRawUnsafe('LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE');
-      const actor = await tx.user.findUnique({where:{id:actorId}});
-      if (!actor?.isActive || actor.role !== Role.ADMIN) throw new BadRequestException('Доступ администратора недоступен');
-      const target = await tx.user.findUnique({where:{id}});
-      if (!target) throw new NotFoundException('Пользователь не найден');
-      return tx.user.update({where:{id},data:{isActive:false},select:publicUser});
-    });
+  enable(id:number,actor:number) {
+    return this.manage(id,actor,tx=>tx.user.update({where:{id},data:{isActive:true},select:publicUser}));
+  }
+
+  disable(id:number,actor:number) {
+    if(id===actor) throw new BadRequestException('Нельзя отключить свою учётную запись');
+    return this.manage(id,actor,tx=>tx.user.update({where:{id},data:{isActive:false},select:publicUser}));
   }
 }

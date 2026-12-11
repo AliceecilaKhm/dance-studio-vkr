@@ -5,6 +5,7 @@ export class CreateUserDto {
     @Matches(/^\S+$/, {
     message: 'Логин не должен содержать пробелы',
   })
+    @Matches(/[A-Za-z]/, {message: 'В логине должна быть хотя бы одна английская буква'})
     login!: string;
 
      @IsString({ message: 'Пароль должен быть строкой' })

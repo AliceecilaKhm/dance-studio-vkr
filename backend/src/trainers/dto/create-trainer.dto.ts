@@ -1,3 +1,5 @@
+import { PersonName } from '../../person-name';
+import { CalendarDate } from '../../calendar-date';
 import {
   IsString,
   Matches,
@@ -10,26 +12,29 @@ import {
 export class CreateTrainerDto {
   @IsOptional()
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
-  @IsDateString({ strict: true })
+  @CalendarDate(true) @IsDateString({ strict: true })
   birthDate?: string | null;
 
+@Matches(/\S/)
 @IsNotEmpty({ message: 'Введите фамилию' })
 @IsString()
-lastName!: string;
+@PersonName() lastName!: string;
 
+@Matches(/\S/)
 @IsNotEmpty({ message: 'Введите имя' })
 @IsString()
-firstName!: string;
+@PersonName() firstName!: string;
 
 @IsOptional()
 @IsString()
-middleName?: string;
+@PersonName() middleName?: string;
 
 @IsPhoneNumber('RU', {
   message: 'Введите корректный номер телефона',
 })
 phone!: string;
 
+@Matches(/\S/)
 @IsNotEmpty({ message: 'Введите специализацию' })
 @IsString()
 specialization!: string

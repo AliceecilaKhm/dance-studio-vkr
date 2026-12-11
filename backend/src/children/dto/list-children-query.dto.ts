@@ -1,8 +1,10 @@
 import { Type } from 'class-transformer';
-import { IsEnum, IsInt, IsOptional, Max, Min, IsString } from 'class-validator';
+import { IsIn, IsEnum, IsInt, IsOptional, Max, Min, IsString } from 'class-validator';
 import { ChildStatus } from '../../generated/prisma/enums';
 
 export class ListChildrenQueryDto {
+  @IsOptional() @IsIn(['asc','desc']) messengerOrder?: 'asc'|'desc';
+  @IsOptional() @Type(()=>Number) @IsInt() @Min(1) messengerId?:number;
   @IsOptional() @IsString() parentName?: string;
   @IsOptional() @IsString() parentPhone?: string;
   @IsOptional()
